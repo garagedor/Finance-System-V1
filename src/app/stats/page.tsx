@@ -508,8 +508,17 @@ export default function StatsPage() {
         <div className="main" style={{ position: 'relative', minHeight: '300px' }}>
           {loading && stats === emptyStats && <LoadingOverlay message="Loading statistics..." />}
 
-          {/* ── KPI Strip (5 cards including Total Balance) ── */}
+          {/* ── KPI Strip ── */}
           <div className="cards stagger">
+            {/* Same figure as "Total Sales" on the Statistics PDF: every job
+                matching the filters (dates, tech, location, provider) — its job
+                total, or what was paid when no total is set. */}
+            <div className="metric-card">
+              <div className="muted small" title="Sum of the job totals of every job matching the filters (what was paid, when a job has no total)">
+                Total Sales
+              </div>
+              <div className="metric-value">{formatCurrency(stats.summary.totalAmount || 0)}</div>
+            </div>
             <div className="metric-card">
               <div className="muted small">Avg Closed Ticket</div>
               <div className="metric-value">{formatCurrency(stats.summary.avgClosedTicket)}</div>
