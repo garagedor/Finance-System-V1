@@ -11,6 +11,44 @@ import type {
 } from "@/lib/arena/review";
 import { api, dollars, lastCompletedMonday, STATUS_LABEL, statusPill, weekLabel, when } from "../arena-ui";
 
+import CopyMessageBox from "../CopyMessageBox";
+import { buildReviewMessage, type ReviewJobView, type ReviewMessageCase } from "@/lib/arena/review-message";
+
+type Match = "phone" | "address" | "invoice";
+const MATCH_LABEL: Record<Match, string> = { phone: "same customer phone", address: "same address", invoice: "same invoice number" };
+const TITLE: Record<ReviewKind, string> = {
+  duplicate_group: "Same job entered twice?",
+  identity_name: "Technician name not linked to a person",
+  display_name: "Missing English name",
+};
+interface Extra { jobInfo: Record<string, ReviewJobView>; matchedOn: Record<string, Match[]>; identityJobs: Record<string, ReviewJobView[]> }
+
+/** Date · invoice · address · technician · status · profit · payment, for any list of jobs. */
+function JobTable({ jobs, pick }: { jobs: ReviewJobView[]; pick?: { ids: string[]; onToggle: (id: string, on: boolean) => void } }) {
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table className="portal-table">
+        <thead><tr><th>Date</th><th>Invoice</th><th>Address</th><th>Technician</th><th>Status</th><th style={{ textAlign: "right" }}>Profit</th><th>Payment</th>{pick && <th>Stop counting</th>}</tr></thead>
+        <tbody>
+          {jobs.map((j) => (
+            <tr key={j.id}>
+              <td style={{ whiteSpace: "nowrap" }}>{j.date ?? "—"}</td>
+              <td>{j.invoiceNumber ?? <span className="muted">—</span>}</td>
+              <td style={{ minWidth: 180 }}>{j.deleted ? <span className="text-danger">no longer in the CRM</span> : j.address ?? <span className="muted">—</span>}</td>
+              <td>{j.tech ?? "—"}{j.location ? <div className="muted small">{j.location}</div> : null}</td>
+              <td>{j.status ?? "—"}</td>
+              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{j.profit === null ? "—" : dollars(Math.round(j.profit * 100))}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{j.payments.length ? j.payments.map((p) => <div key={p.method}>{p.method} <span className="muted">{dollars(Math.round(p.amount * 100))}</span></div>) : <span className="muted">—</span>}</td>
+              {pick && <td><input type="checkbox" aria-label={`Stop counting the job of ${j.date ?? ""} ${j.invoiceNumber ?? ""}`} checked={pick.ids.includes(j.id)} onChange={(e) => pick.onToggle(j.id, e.target.checked)} /></td>}
+            </tr>
+          ))}
+          {jobs.length === 0 && <tr><td colSpan={pick ? 8 : 7} className="muted">No jobs found in the scanned weeks.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 interface Person { id: string; name: string; crmNames: string[] }
 interface Me { userId: string; isOwner: boolean; canReview: boolean }
 
@@ -52,6 +90,9 @@ export default function ReviewQueue() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [extra, setExtra] = useState<Extra>({ jobInfo: {}, matchedOn: {}, identityJobs: {} });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -59,15 +100,29 @@ export default function ReviewQueue() {
       if (kind !== "all") q.set("kind", kind);
       if (status !== "all") q.set("status", status);
       const [d, o] = await Promise.all([
-        api<{ cases: ReviewCaseDoc[]; readiness: Readiness; people: Person[] }>(`/api/arena/admin/review?${q}`),
+        api<{ cases: ReviewCaseDoc[]; readiness: Readiness; people: Person[] } & Partial<Extra>>(`/api/arena/admin/review?${q}`),
         api<{ me: Me; userNames: Record<string, string> }>("/api/arena/admin/overview"),
       ]);
       setCases(d.cases); setReady(d.readiness); setPeople(d.people); setMe(o.me); setNames(o.userNames); setErr(null);
+      setExtra({ jobInfo: d.jobInfo ?? {}, matchedOn: d.matchedOn ?? {}, identityJobs: d.identityJobs ?? {} });
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }, [kind, status]);
   useEffect(() => { void load(); }, [load]);
 
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const jobsOf = (c: ReviewCaseDoc): ReviewJobView[] => c.kind === "duplicate_group"
+    ? (c.data as DuplicateCaseData).jobs.map((j) => extra.jobInfo[j.id] ?? { id: j.id, date: null, invoiceNumber: null, address: null, payments: [], tech: j.tech, location: null, status: j.status, profit: j.profit, deleted: false })
+    : c.kind === "identity_name" ? extra.identityJobs[c._id] ?? [] : [];
+  const toMessageCase = (c: ReviewCaseDoc): ReviewMessageCase => {
+    if (c.kind === "duplicate_group") { const d = c.data as DuplicateCaseData; return { kind: "duplicate_group", technician: d.competitorName, date: d.date, jobs: jobsOf(c), matchedOn: extra.matchedOn[c._id] ?? [] }; }
+    if (c.kind === "identity_name") { const d = c.data as IdentityCaseData; return { kind: "identity_name", crmName: d.crmName, jobCount: d.jobs, locations: d.locations, jobs: jobsOf(c).slice(0, 5) }; }
+    const d = c.data as DisplayNameCaseData; return { kind: "display_name", currentName: d.currentName, fullName: d.fullName ?? null, crmNames: d.crmNames };
+  };
+  const makeMessage = () => {
+    const chosen = cases.filter((c) => selected.includes(c._id));
+    if (!chosen.length) { setErr("Tick at least one case for the message."); return; }
+    setMessage(buildReviewMessage(chosen.map(toMessageCase)));
+  };
   const who = (id: string | null) => (id ? names[id] || id : "—");
 
   async function scan() {
@@ -144,17 +199,33 @@ export default function ReviewQueue() {
       {msg && <div className="portal-alert portal-alert-info" role="status">{msg}</div>}
       {err && <div className="portal-alert portal-alert-error" role="alert">{err}</div>}
 
+      {cases.length > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid="arena-review-message-bar">
+          <span className="small"><b>{selected.length}</b> case(s) ticked for a message</span>
+          <button className="portal-btn" onClick={() => setSelected(cases.map((c) => c._id))}>Select all shown ({cases.length})</button>
+          {selected.length > 0 && <button className="portal-btn portal-btn-ghost" onClick={() => setSelected([])}>Clear</button>}
+          <button className="portal-btn portal-btn-primary" onClick={makeMessage} disabled={selected.length === 0} data-testid="arena-review-message-btn">WhatsApp message (Hebrew)</button>
+          <span className="muted small">A checklist for the employee who fixes the jobs in the CRM.</span>
+        </div>
+      )}
+      {message !== null && <CopyMessageBox title="WhatsApp message: jobs to check (Hebrew)" text={message}
+        note="Dates, invoices, addresses, technicians and amounts only: no customer names or phone numbers. Nothing is sent from here."
+        onClose={() => setMessage(null)} />}
+
       {cases.length === 0 && <div className="portal-empty">No cases match. {me?.canReview ? "Run a scan to look for new ones." : ""}</div>}
       {cases.map((c) => (
-        <CaseCard key={c._id} c={c} me={me} people={people} peopleById={peopleById} who={who} onChanged={load} />
+        <CaseCard key={c._id} c={c} me={me} people={people} peopleById={peopleById} who={who} onChanged={load}
+          jobs={jobsOf(c)} matchedOn={extra.matchedOn[c._id] ?? []}
+          ticked={selected.includes(c._id)} onTick={(on) => setSelected((x) => (on ? [...x, c._id] : x.filter((y) => y !== c._id)))} />
       ))}
     </div>
   );
 }
 
-function CaseCard({ c, me, people, peopleById, who, onChanged }: {
+function CaseCard({ c, me, people, peopleById, who, onChanged, jobs, matchedOn, ticked, onTick }: {
   c: ReviewCaseDoc; me: Me | null; people: Person[]; peopleById: Map<string, Person>;
   who: (id: string | null) => string; onChanged: () => Promise<void>;
+  jobs: ReviewJobView[]; matchedOn: Match[]; ticked: boolean; onTick: (on: boolean) => void;
 }) {
   const [reason, setReason] = useState("");
   const [choice, setChoice] = useState<string>("");
@@ -186,7 +257,7 @@ function CaseCard({ c, me, people, peopleById, who, onChanged }: {
     <div className="portal-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
         <div>
-          <div className="portal-section-label" style={{ marginBottom: 2 }}>{KIND_LABEL[c.kind]}</div>
+          <div className="portal-section-label" style={{ marginBottom: 2 }}>{TITLE[c.kind]}</div>
           <b>
             {c.kind === "duplicate_group" && `${(d as DuplicateCaseData).competitorName} · ${(d as DuplicateCaseData).date}`}
             {c.kind === "identity_name" && `“${(d as IdentityCaseData).crmName}”`}
@@ -196,24 +267,17 @@ function CaseCard({ c, me, people, peopleById, who, onChanged }: {
           {c.kind === "duplicate_group" && (d as DuplicateCaseData).likely && <span className="pill pill-unpaid" style={{ marginLeft: 8 }}>Likely duplicate</span>}
           {c.kind === "duplicate_group" && (d as DuplicateCaseData).mayAffectPrizes && <span className="pill pill-pending" style={{ marginLeft: 6 }}>Could change prizes</span>}
         </div>
-        <span className={statusPill(c.status)}>{STATUS_LABEL[c.status]}</span>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <label className="small"><input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} data-testid="arena-review-tick" /> Add to message</label>
+          <span className={statusPill(c.status)}>{STATUS_LABEL[c.status]}</span>
+        </div>
       </div>
 
       {c.kind === "duplicate_group" && (
-        <table className="portal-table">
-          <thead><tr><th>Job</th><th>CRM name</th><th>Status</th><th style={{ textAlign: "right" }}>Net profit</th>{c.status === "open" && choice === "confirm" && <th>Stop counting</th>}</tr></thead>
-          <tbody>
-            {(d as DuplicateCaseData).jobs.map((j) => (
-              <tr key={j.id}>
-                <td className="small">{j.id}</td><td>{j.tech}</td><td>{j.status}</td><td style={{ textAlign: "right" }}>{dollars(Math.round(j.profit * 100))}</td>
-                {c.status === "open" && choice === "confirm" && (
-                  <td><input type="checkbox" aria-label={`Stop counting job ${j.id}`} checked={exclude.includes(j.id)}
-                    onChange={(e) => setExclude((x) => (e.target.checked ? [...x, j.id] : x.filter((y) => y !== j.id)))} /></td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <div className="small">{matchedOn.length ? <>Flagged because: <b>{matchedOn.map((m) => MATCH_LABEL[m]).join(" + ")}</b>.</> : "Flagged as a possible duplicate."} If it is the same job, the office deletes or fixes the extra one in the CRM.</div>
+          <JobTable jobs={jobs} pick={c.status === "open" && choice === "confirm" ? { ids: exclude, onToggle: (id, on) => setExclude((x) => (on ? [...x, id] : x.filter((y) => y !== id))) } : undefined} />
+        </>
       )}
       {c.kind === "identity_name" && (
         <p style={{ margin: 0 }}>
@@ -222,6 +286,12 @@ function CaseCard({ c, me, people, peopleById, who, onChanged }: {
           {(d as IdentityCaseData).candidates.length > 0 && ` Claimed by: ${(d as IdentityCaseData).candidates.map((id) => peopleById.get(id)?.name || id).join(", ")}.`}
           {(d as IdentityCaseData).suggestedCategory && <span className="muted"> Hint: same as a location name.</span>}
         </p>
+      )}
+      {c.kind === "identity_name" && c.status !== "resolved" && (
+        <>
+          <div className="small"><b>Jobs under this name</b>{(d as IdentityCaseData).jobs > jobs.length ? ` (latest ${jobs.length} of ${(d as IdentityCaseData).jobs})` : ""}:</div>
+          <JobTable jobs={jobs} />
+        </>
       )}
       {c.kind === "display_name" && (
         <p style={{ margin: 0 }}>
@@ -235,7 +305,9 @@ function CaseCard({ c, me, people, peopleById, who, onChanged }: {
       <div className="muted small">Seen in weeks: {c.weeks.map(weekLabel).join(", ")}</div>
 
       {c.status === "open" && canAct && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--ds-line)", paddingTop: 10 }}>
+        <details style={{ borderTop: "1px solid var(--ds-line)", paddingTop: 10 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Decide this case</summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
           {c.kind === "duplicate_group" && (
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
               <label><input type="radio" name={`ch-${c._id}`} checked={choice === "confirm"} onChange={() => setChoice("confirm")} /> Real duplicate</label>
@@ -281,6 +353,7 @@ function CaseCard({ c, me, people, peopleById, who, onChanged }: {
             )}
           </div>
         </div>
+        </details>
       )}
 
       {c.status !== "open" && (

@@ -8,6 +8,15 @@ import { ARENA_COLLECTIONS, loadMappings } from "@/lib/arena/mongo-store";
 import { SEED_STANDARD_WEEK } from "@/lib/arena/config";
 import { addDays, isMonday } from "@/lib/arena/week";
 import type { ArenaRules } from "@/lib/arena/types";
+import { jobDetails, jobsOfTech, sharedDuplicateKeys, type JobDetail } from "@/lib/arena/job-source";
+import type { DuplicateCaseData, IdentityCaseData } from "@/lib/arena/review";
+
+/** What the review screen shows for one job (admin only; never the customer's name or phone). */
+const view = (d: JobDetail) => ({
+  id: d.id, date: d.now?.date ?? null, invoiceNumber: d.invoiceNumber, address: d.address, payments: d.payments,
+  tech: d.now?.tech ?? null, location: d.now?.location ?? null, status: d.now?.status ?? null, profit: d.now?.profit ?? null, deleted: !d.now,
+});
+const IDENTITY_SAMPLE = 15;
 
 export const dynamic = "force-dynamic";
 const KINDS: ReviewKind[] = ["duplicate_group", "identity_name", "display_name"];
@@ -30,7 +39,22 @@ export async function GET(req: Request) {
       .filter((m) => m.supabaseUserId)
       .map((m) => ({ id: m.supabaseUserId, name: m.supabaseFullName ?? "", crmNames: m.crmTechNames ?? [] }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    return { cases, readiness: ready, people };
+    // Job details for the screen and the WhatsApp message (current CRM values, read-only).
+    const dupIds = cases.filter((c) => c.kind === "duplicate_group").flatMap((c) => (c.data as DuplicateCaseData).jobs.map((j) => j.id));
+    const details = await jobDetails(ctx.crmDb, [...new Set(dupIds)]);
+    const byId = new Map(details.map((d) => [d.id, d]));
+    const jobInfo = Object.fromEntries(details.map((d) => [d.id, view(d)]));
+    const matchedOn: Record<string, ("phone" | "address" | "invoice")[]> = {};
+    for (const c of cases.filter((c) => c.kind === "duplicate_group"))
+      matchedOn[String(c._id)] = sharedDuplicateKeys((c.data as DuplicateCaseData).jobs.map((j) => byId.get(j.id)?.now ?? null));
+    const identityJobs: Record<string, ReturnType<typeof view>[]> = {};
+    for (const c of cases.filter((c) => c.kind === "identity_name" && c.status !== "resolved")) {
+      const weeks = [...(c.weeks as string[])].sort();
+      if (!weeks.length) continue;
+      const list = await jobsOfTech(ctx.crmDb, (c.data as IdentityCaseData).crmName, weeks[0], addDays(weeks[weeks.length - 1], 7), IDENTITY_SAMPLE);
+      identityJobs[String(c._id)] = list.map(view);
+    }
+    return { cases, readiness: ready, people, jobInfo, matchedOn, identityJobs };
   });
 }
 

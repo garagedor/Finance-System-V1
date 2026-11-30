@@ -176,6 +176,33 @@ export interface JobDetail {
   now: ArenaJob | null;
 }
 
+/** The admin view of one raw CRM job: invoice, address, payments and the Arena fields. */
+function toDetail(id: string, d: Record<string, unknown> | undefined): JobDetail {
+  const inv = d && typeof d.invoiceNumber === "string" && d.invoiceNumber.trim() ? d.invoiceNumber.trim() : null;
+  const address = d && typeof d.address === "string" && d.address.trim() ? d.address.trim() : null;
+  return { id, invoiceNumber: inv, address, payments: d ? paymentsOf(d) : [], now: d ? toArenaJob(d) : null };
+}
+
+/** Read-only: a CRM name's jobs in [fromDay, toDayExclusive), newest first (admin review). */
+export async function jobsOfTech(db: Db, tech: string, fromDay: string, toDayExclusive: string, limit: number): Promise<JobDetail[]> {
+  const docs = await db
+    .collection(PRODUCTION_JOB_COLLECTION)
+    .find({ tech, date: { $gte: fromDay, $lt: toDayExclusive } } as never, { projection: PROJECTION })
+    .sort({ date: -1 })
+    .limit(limit)
+    .toArray();
+  return docs.map((d) => toDetail(String(d._id), d as Record<string, unknown>));
+}
+
+/** Why jobs were grouped as possible duplicates: which hashed keys ALL of them share. */
+export function sharedDuplicateKeys(jobs: (ArenaJob | null)[]): ("phone" | "address" | "invoice")[] {
+  const sets = jobs.filter((j): j is ArenaJob => !!j).map((j) => new Set(j.dupKeys));
+  if (sets.length < 2) return [];
+  const common = [...sets[0]].filter((k) => sets.every((x) => x.has(k)));
+  const kinds = new Set(common.map((k) => k.slice(0, k.indexOf(":"))));
+  return ([["phone", "phone"], ["addr", "address"], ["inv", "invoice"]] as const).filter(([k]) => kinds.has(k)).map(([, v]) => v);
+}
+
 /** Read-only by-id lookup for the drill-down: the Arena view of each job plus its invoice number. */
 export async function jobDetails(db: Db, ids: string[]): Promise<JobDetail[]> {
   if (!ids.length) return [];
@@ -185,10 +212,5 @@ export async function jobDetails(db: Db, ids: string[]): Promise<JobDetail[]> {
     .find({ _id: { $in: [...keys, ...ids] as never[] } }, { projection: PROJECTION })
     .toArray();
   const found = new Map(docs.map((d) => [String(d._id), d as Record<string, unknown>]));
-  return ids.map((id) => {
-    const d = found.get(id);
-    const inv = d && typeof d.invoiceNumber === "string" && d.invoiceNumber.trim() ? d.invoiceNumber.trim() : null;
-    const address = d && typeof d.address === "string" && d.address.trim() ? d.address.trim() : null;
-    return { id, invoiceNumber: inv, address, payments: d ? paymentsOf(d) : [], now: d ? toArenaJob(d) : null };
-  });
+  return ids.map((id) => toDetail(id, found.get(id)));
 }
