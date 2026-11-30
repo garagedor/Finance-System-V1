@@ -40,3 +40,19 @@ test("duplicate reason = the hashed keys every job in the group shares", () => {
   assert.deepEqual(sharedDuplicateKeys([j(["inv:c"]), j(["inv:c"]), j(["inv:c", "addr:q"])]), ["invoice"]);
   assert.deepEqual(sharedDuplicateKeys([j(["inv:c"])]), []);
 });
+
+test("English version: same content, English wording, no right-to-left marks", () => {
+  const m = buildReviewMessage([
+    { kind: "duplicate_group", technician: "Adar S.", date: "2026-11-27", matchedOn: ["address", "invoice"], jobs: [job({})] },
+    { kind: "identity_name", crmName: "Adar K", jobCount: 2, locations: ["Chicago"], jobs: [job({ tech: "Adar K" })] },
+    { kind: "display_name", currentName: "אדר", fullName: null, crmNames: ["Adar"] },
+  ], { lang: "en" });
+  assert.doesNotMatch(m, /\u200E/);
+  assert.match(m, /^🔎 \*CRM job check\* — 317 LIVE ARENA\nHi, please check these jobs in the CRM and let me know:/);
+  assert.match(m, /\*1\. Same job entered twice\?\* — Adar S\. · 27\/11\nWhy: same address \+ same invoice number/);
+  assert.match(m, /• 27\/11 · invoice INV-881 · 123 Main St, Chicago · tech Adar · Closed · profit \$380 · Card \$450/);
+  assert.match(m, /\*2\. Technician name not linked to anyone:\* "Adar K" — 2 jobs \(Chicago\)\n.*\n…and 1 more job/);
+  assert.match(m, /\*3\. Missing English name:\* אדר/);
+  assert.match(m, /Thanks! 🙏$/);
+  assert.equal(plain(buildReviewMessage([], {})).split("\n")[0], "🔎 *בדיקת עבודות ב-CRM* — 317 LIVE ARENA"); // Hebrew stays the default
+});

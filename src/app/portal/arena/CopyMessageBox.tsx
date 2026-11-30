@@ -2,7 +2,7 @@
 // A ready-to-send WhatsApp text with a copy button (nothing is sent from the CRM).
 import { useState } from "react";
 
-export default function CopyMessageBox({ title, text, note, onClose }: { title: string; text: string; note: string; onClose: () => void }) {
+export default function CopyMessageBox({ title, text, note, onClose, lang = "he" }: { title: string; text: string; note: string; onClose: () => void; lang?: "he" | "en" }) {
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setCopied("ok"); }
@@ -17,7 +17,7 @@ export default function CopyMessageBox({ title, text, note, onClose }: { title: 
           <button className="portal-btn" onClick={onClose}>Close</button>
         </div>
       </div>
-      <textarea readOnly dir="rtl" lang="he" value={text} rows={Math.min(28, text.split("\n").length + 1)}
+      <textarea readOnly dir={lang === "he" ? "rtl" : "ltr"} lang={lang} value={text} rows={Math.min(28, text.split("\n").length + 1)}
         onFocus={(e) => e.currentTarget.select()} style={{ width: "100%", fontFamily: "inherit", fontSize: 14, lineHeight: 1.5 }} />
       <div className="muted small">
         {copied === "ok" ? "Copied. Paste it into WhatsApp." : copied === "fail" ? "Copy was blocked by the browser: click in the box, select all and copy." : note}

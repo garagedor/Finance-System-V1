@@ -12,7 +12,7 @@ import type {
 import { api, dollars, lastCompletedMonday, STATUS_LABEL, statusPill, weekLabel, when } from "../arena-ui";
 
 import CopyMessageBox from "../CopyMessageBox";
-import { buildReviewMessage, type ReviewJobView, type ReviewMessageCase } from "@/lib/arena/review-message";
+import { buildReviewMessage, type ReviewJobView, type ReviewMessageCase, type ReviewMessageLang } from "@/lib/arena/review-message";
 
 type Match = "phone" | "address" | "invoice";
 const MATCH_LABEL: Record<Match, string> = { phone: "same customer phone", address: "same address", invoice: "same invoice number" };
@@ -92,7 +92,7 @@ export default function ReviewQueue() {
   const [busy, setBusy] = useState(false);
   const [extra, setExtra] = useState<Extra>({ jobInfo: {}, matchedOn: {}, identityJobs: {} });
   const [selected, setSelected] = useState<string[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; lang: ReviewMessageLang } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -118,10 +118,10 @@ export default function ReviewQueue() {
     if (c.kind === "identity_name") { const d = c.data as IdentityCaseData; return { kind: "identity_name", crmName: d.crmName, jobCount: d.jobs, locations: d.locations, jobs: jobsOf(c).slice(0, 5) }; }
     const d = c.data as DisplayNameCaseData; return { kind: "display_name", currentName: d.currentName, fullName: d.fullName ?? null, crmNames: d.crmNames };
   };
-  const makeMessage = () => {
+  const makeMessage = (lang: ReviewMessageLang) => {
     const chosen = cases.filter((c) => selected.includes(c._id));
     if (!chosen.length) { setErr("Tick at least one case for the message."); return; }
-    setMessage(buildReviewMessage(chosen.map(toMessageCase)));
+    setMessage({ lang, text: buildReviewMessage(chosen.map(toMessageCase), { lang }) });
   };
   const who = (id: string | null) => (id ? names[id] || id : "—");
 
@@ -204,11 +204,12 @@ export default function ReviewQueue() {
           <span className="small"><b>{selected.length}</b> case(s) ticked for a message</span>
           <button className="portal-btn" onClick={() => setSelected(cases.map((c) => c._id))}>Select all shown ({cases.length})</button>
           {selected.length > 0 && <button className="portal-btn portal-btn-ghost" onClick={() => setSelected([])}>Clear</button>}
-          <button className="portal-btn portal-btn-primary" onClick={makeMessage} disabled={selected.length === 0} data-testid="arena-review-message-btn">WhatsApp message (Hebrew)</button>
+          <button className="portal-btn portal-btn-primary" onClick={() => makeMessage("he")} disabled={selected.length === 0} data-testid="arena-review-message-btn">WhatsApp message (Hebrew)</button>
+          <button className="portal-btn portal-btn-primary" onClick={() => makeMessage("en")} disabled={selected.length === 0} data-testid="arena-review-message-btn-en">WhatsApp message (English)</button>
           <span className="muted small">A checklist for the employee who fixes the jobs in the CRM.</span>
         </div>
       )}
-      {message !== null && <CopyMessageBox title="WhatsApp message: jobs to check (Hebrew)" text={message}
+      {message !== null && <CopyMessageBox title={`WhatsApp message: jobs to check (${message.lang === "he" ? "Hebrew" : "English"})`} text={message.text} lang={message.lang}
         note="Dates, invoices, addresses, technicians and amounts only: no customer names or phone numbers. Nothing is sent from here."
         onClose={() => setMessage(null)} />}
 
