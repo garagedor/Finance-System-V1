@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { coll, ensureFinanceIndexes, FINANCE_COLLECTIONS, getDb, newId } from "@/lib/finance-db";
 import { readPortalSession } from "@/lib/portal-auth";
 import { computeBalanceReport } from "@/app/api/balance-report/route";
+import { arenaPrizeEffects } from "@/lib/arena-prize-report";
 import { calcPaidSum, calcParts, calcJobProfit, calcTotalAfterFee, calcStandardShare, toNumber } from "@/app/api/utils/calculations";
 import { ensureJobMirrorsFresh } from "@/lib/job-mirror";
 import type { JobRow } from "@/types/job";
@@ -230,6 +231,30 @@ export async function POST(
           .sort((x, y) => x.name.localeCompare(y.name)),
       }));
 
+    // 317 LIVE ARENA prizes dated in the range (posted by the owner after approving a
+    // week): tech side −prize, location side +the location manager's share. They are
+    // part of the report's final balance, so the ledger entry includes them (owner
+    // decision 2026-11-30). If they cannot be read, refuse rather than post a wrong amount.
+    const prizeReads = await Promise.all(techNames.map(async (name) => ({ name, e: await arenaPrizeEffects(name, start, end) })));
+    const unreadable = prizeReads.filter((x) => !x.e.available).map((x) => x.name);
+    if (unreadable.length) {
+      return NextResponse.json({ error: `317 LIVE ARENA prizes could not be loaded for ${unreadable.join(", ")}. Nothing was added; try again in a minute.` }, { status: 503 });
+    }
+    const prizeLines = prizeReads.flatMap(({ name, e }) => {
+      const byId = new Map<string, { tech: string; date: string; label: string; tech_effect: number; location_effect: number }>();
+      for (const l of e.tech.lines) byId.set(l.creditId, { tech: name, date: l.date, label: l.label, tech_effect: l.balanceEffect, location_effect: 0 });
+      for (const l of e.location.lines) {
+        const x = byId.get(l.creditId) ?? { tech: name, date: l.date, label: l.label, tech_effect: 0, location_effect: 0 };
+        x.location_effect = l.balanceEffect;
+        byId.set(l.creditId, x);
+      }
+      return [...byId.values()];
+    });
+    const prizeTech = round2(prizeLines.reduce((s, l) => s + l.tech_effect, 0));
+    const prizeLoc = round2(prizeLines.reduce((s, l) => s + l.location_effect, 0));
+    hTech += prizeTech; hTechTips += prizeTech;
+    hLoc += prizeLoc; hLocTips += prizeLoc;
+
     // Headline uses the ledger's own mode (location ledger → location balance).
     const balance = mode === "location" ? hLoc : hTech;
     const balanceWithTips = mode === "location" ? hLocTips : hTechTips;
@@ -246,6 +271,7 @@ export async function POST(
       profit: round2(profit),
       tech_count: mode === "location" ? techNames.length : null,
       weeks,
+      ...(prizeLines.length ? { arena_prizes: { lines: prizeLines.map((l) => ({ ...l, tech_effect: round2(l.tech_effect), location_effect: round2(l.location_effect) })), tech_total: prizeTech, location_total: prizeLoc } } : {}),
     };
 
     const amount = round2(includeTips ? balanceWithTips : balance);
@@ -261,7 +287,8 @@ export async function POST(
       date: end,
       amount,
       description: `CRM ${label} Report · ${subjectNote} · ${start} → ${end}` +
-        (includeTips ? " (incl. tips)" : ""),
+        (includeTips ? " (incl. tips)" : "") +
+        (prizeLines.length ? ` · incl. 317 LIVE ARENA prizes ${(mode === "location" ? prizeLoc : prizeTech).toFixed(2)}` : ""),
       report_meta: meta,
       source: "crm",
       created_at: new Date().toISOString(),

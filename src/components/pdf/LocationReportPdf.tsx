@@ -18,6 +18,7 @@ import {
 } from './ReportShared';
 import { statusColor } from './sharedPdfStyles';
 import type { PdfReportData, PdfRow, PdfTotals } from './types';
+import { arenaPrizeSnapshotEntries } from './types';
 
 // Location Report column layout. Tips and Balance + Tips are INFORMATIONAL
 // ONLY — they don't affect any LM settlement / payout / company-liability
@@ -118,7 +119,7 @@ const TotalsRow = ({ totals }: { totals: PdfTotals }) => (
 
 /** The report's pages, without a <Document>, so several reports can share one PDF. */
 export function LocationReportPages({ data }: { data: PdfReportData }) {
-    const { techName, locationName, startDate, endDate, appliedPct, rows, totals, stats, generatedAt, logoSrc } = data;
+    const { techName, locationName, startDate, endDate, appliedPct, rows, totals, stats, generatedAt, logoSrc, arenaPrizes } = data;
     const statusSlices = stats.statusStats.map((st, i) => ({
         label: st.key,
         value: st.count,
@@ -170,6 +171,7 @@ export function LocationReportPages({ data }: { data: PdfReportData }) {
                                 { label: 'Balance',        value: totals.balance,         weight: 'strong', tone: 'auto' },
                                 { label: 'Tips',           value: totals.tipsTotal,       sub: true, badge: 'INFO' },
                                 { label: 'Balance + Tips', value: totals.balanceWithTips, weight: 'strong', tone: 'auto', badge: 'INFO' },
+                                ...arenaPrizeSnapshotEntries(arenaPrizes, totals.balance),
                             ]}
                         />
                     </MidRow>

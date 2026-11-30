@@ -69,6 +69,13 @@ export interface ArenaRules {
     positionsCents: number[];
     /** This competition's budget; must not exceed the owner's budget ceiling. */
     budgetCents: number;
+    /**
+     * ADDED 2026-11-30 (owner): share of every prize (top places AND Most Improved) charged
+     * to the location manager of the winner's location when prizes are posted to the
+     * Balance Reports, in basis points (5000 = 50%). ABSENT = the default
+     * (config.ts DEFAULT_LOCATION_MANAGER_PRIZE_SHARE_BP). Never changes standings.
+     */
+    locationManagerShareBp?: number;
   };
   mostImproved: {
     enabled: boolean;

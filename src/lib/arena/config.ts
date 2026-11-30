@@ -99,6 +99,11 @@ export const ruleSeed = (id: string): ArenaRulesSeed | null => ARENA_RULE_SEEDS.
 
 export const SEED_SETTINGS_BUDGET_CEILING_CENTS = 150_000;
 
+/** Owner 2026-11-30: the location manager pays 50% of each prize unless a week's rules say otherwise. */
+export const DEFAULT_LOCATION_MANAGER_PRIZE_SHARE_BP = 5_000;
+export const locationManagerShareBpOf = (rules: ArenaRules): number =>
+  rules.prizes.locationManagerShareBp ?? DEFAULT_LOCATION_MANAGER_PRIZE_SHARE_BP;
+
 export class ArenaConfigError extends Error {
   readonly problems: string[];
   constructor(problems: string[]) {
@@ -160,6 +165,8 @@ export function validateRules(
   if (!Array.isArray(pz.positionsCents)) p.push("prize positions must be a list");
   else if (pz.positionsCents.some((c) => !isInt(c) || c <= 0)) p.push("every prize amount must be > $0.00 (whole cents)");
   if (!isInt(pz.budgetCents) || pz.budgetCents < 0) p.push("budget must be ≥ $0.00 (whole cents)");
+  if (pz.locationManagerShareBp !== undefined && (!isInt(pz.locationManagerShareBp) || pz.locationManagerShareBp < 0 || pz.locationManagerShareBp > 10_000))
+    p.push("the location manager's share of prizes must be 0–100%");
 
   const mi = rules.mostImproved;
   if (mi.enabled) {

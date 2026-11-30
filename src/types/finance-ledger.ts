@@ -117,6 +117,12 @@ export interface LedgerReportMeta {
       job_count: number;
     }>;
   }>;
+  /** 317 LIVE ARENA prizes included in `balance` (tech side −prize, location side +manager share). */
+  arena_prizes?: {
+    lines: Array<{ tech: string; date: string; label: string; tech_effect: number; location_effect: number }>;
+    tech_total: number;
+    location_total: number;
+  };
 }
 
 export interface LedgerEntryRecord {

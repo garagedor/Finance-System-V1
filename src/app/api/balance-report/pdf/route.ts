@@ -10,6 +10,7 @@
 // response with download headers.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { arenaPrizeSection } from '@/lib/arena-prize-report';
 import { MongoClient } from "mongodb";
 import { getMongoClient } from "@/lib/mongo";
 import { Document, renderToBuffer } from '@react-pdf/renderer';
@@ -298,6 +299,7 @@ async function buildReportData(
         totals,
         stats,
         generatedAt: new Date().toISOString(),
+        arenaPrizes: await arenaPrizeSection(techFilter, startDate, endDate, mode === 'location' ? 'location' : 'tech'),
         logoSrc,
     };
     return reportData;

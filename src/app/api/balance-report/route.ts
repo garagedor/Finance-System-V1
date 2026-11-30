@@ -11,6 +11,7 @@ import {
 } from '../utils/calculations';
 import { canonicalStatus } from '@/lib/status-canonical';
 import { techPctOn } from '@/lib/tech-rate';
+import { arenaPrizeSection } from '@/lib/arena-prize-report';
 
 const DB_NAME = 'ag';
 const JOB_COLLECTION = 'Job';
@@ -295,6 +296,10 @@ export async function computeBalanceReport(opts: {
       byDate,
       appliedPct: mode === 'location' ? locationPct : (techForLocation?.profitPercent ?? 0),
       activeTechs,
+      // 317 LIVE ARENA prize lines dated in this range (separate from the job rows and
+      // totals above, which are unchanged). Add `arenaPrizes.total` to the job balance
+      // for the final balance. Empty when there are no prizes.
+      arenaPrizes: await arenaPrizeSection(techFilter, startDateStr, endDateStr, mode === 'location' ? 'location' : 'tech'),
     };
 }
 

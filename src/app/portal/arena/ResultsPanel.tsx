@@ -5,6 +5,7 @@
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, BETA_LABEL, dollars, STATUS_LABEL, statusPill, weekLabel, when } from "./arena-ui";
 import { buildGroupMessage, nearMiss } from "@/lib/arena/group-message";
+import PrizeCreditsPanel from "./PrizeCreditsPanel";
 
 interface Row {
   competitorId: string; displayName: string; location: string; rank: number; score: number; eligible: boolean;
@@ -218,6 +219,7 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "rank", dir: 1 });
   const [drill, setDrill] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [prizes, setPrizes] = useState(false);
   const load = useCallback(async () => {
     try { setD(await api<Results>(`/api/arena/admin/competitions/${id}/results`)); setError(null); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -325,12 +327,14 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
           {canEdit && d.isOwner && st === "in_review" && !beta &&
             <button className="portal-btn portal-btn-primary" disabled={busy || !d.approvalOpen || d.blockers.length > 0} onClick={approve}
               title={!d.approvalOpen ? "Approval opens after the review window" : d.blockers.join("; ")}>Approve winners</button>}
+          {d.approved && !beta && <button className="portal-btn" onClick={() => setPrizes((x) => !x)} data-testid="arena-prize-credits-btn" title="Post the approved prizes to the CRM Balance Reports (owner)">Prizes → Balance Reports</button>}
           {rows.length > 0 && <button className="portal-btn" onClick={makeMessage} data-testid="arena-group-message-btn" title="Hebrew summary for the technicians' WhatsApp group">Group message (Hebrew)</button>}
           {rows.length > 0 && <a className="portal-btn" href={`/api/arena/admin/competitions/${id}/export`} data-testid="arena-export">Export to Excel</a>}
           <button className="portal-btn" onClick={onClose}>Close</button>
         </div>
       </div>
       {message !== null && <GroupMessageBox text={message} onClose={() => setMessage(null)} />}
+      {prizes && d.approved && !beta && <PrizeCreditsPanel id={id} onDone={() => void onChanged()} />}
       {beta && (
         <div className="portal-alert portal-alert-warn" role="status" data-testid="arena-results-beta">
           <div>

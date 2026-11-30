@@ -69,6 +69,8 @@ type ApiResponse = {
   locationVsTech: { locationShare: number; techShare: number; diff: number };
   appliedPct: number;
   activeTechs: string[];
+  /** 317 LIVE ARENA prize lines dated in the range (separate from the job rows/totals). */
+  arenaPrizes?: { available: boolean; lines: { creditId: string; date: string; label: string; balanceEffect: number }[]; total: number };
 };
 
 const colorForIndex = (idx: number) => `hsl(${(idx * 137.508) % 360}deg 70% 55%)`;
@@ -307,6 +309,7 @@ const detectKpiPreset = (vis: Record<KpiKey, boolean>): PresetId =>
 
 export default function BalanceReportPage() {
   const [rows, setRows] = useState<BalanceRow[]>([]);
+  const [arenaPrizes, setArenaPrizes] = useState<NonNullable<ApiResponse['arenaPrizes']>>({ available: true, lines: [], total: 0 });
   const [lookups, setLookups] = useState<{ techs: Technician[]; locations: Location[] }>({
     techs: [],
     locations: [],
@@ -556,6 +559,7 @@ export default function BalanceReportPage() {
       setLocationVsTech(data.locationVsTech || { locationShare: 0, techShare: 0, diff: 0 });
       setAppliedPct(data.appliedPct || 0);
       setActiveTechs(data.activeTechs || []);
+      setArenaPrizes(data.arenaPrizes ?? { available: true, lines: [], total: 0 });
       setFiltersDirty(false);
     } catch (err) {
       console.error('Failed to load balance report', err);
@@ -939,6 +943,36 @@ export default function BalanceReportPage() {
                 title={`${lossMakingJobs} job${lossMakingJobs === 1 ? '' : 's'} closed at a loss`}
                 description="These reduce the balance. They are in the table below, sorted where you left it."
               />
+            )}
+          </section>
+        )}
+
+        {/* ── 317 LIVE ARENA prizes (posted by the owner after approving a week) ──
+            Separate lines, never mixed into the job rows or the job totals above.
+            Same sign as the balance: negative = the company owes the subject. */}
+        {!isMulti && (arenaPrizes.lines.length > 0 || !arenaPrizes.available) && (
+          <section className="bp-position" data-testid="arena-prize-lines" style={{ marginTop: 8 }}>
+            {!arenaPrizes.available ? (
+              <AlertCard tone="warn" title="317 LIVE ARENA prizes could not be loaded"
+                description="Prize lines for this period may be missing. Reload in a minute before settling this report." />
+            ) : (
+              <div className="portal-card" style={{ padding: 12 }}>
+                <b>317 LIVE ARENA prizes</b>
+                <table className="portal-table" style={{ marginTop: 6 }}>
+                  <tbody>
+                    {arenaPrizes.lines.map((l) => (
+                      <tr key={l.creditId}><td style={{ whiteSpace: 'nowrap', padding: '4px 16px 4px 0' }}>{formatDisplayDate(l.date)}</td><td style={{ padding: '4px 16px 4px 0' }}>{l.label}</td>
+                        <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, padding: '4px 0' }}>{formatCurrency(l.balanceEffect)}</td></tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="totals-row"><td colSpan={2} style={{ paddingTop: 8 }}>Balance from jobs</td><td style={{ textAlign: 'right', paddingTop: 8 }}>{formatCurrency(closedTotals.balance)}</td></tr>
+                    <tr className="totals-row"><td colSpan={2}>Arena prizes</td><td style={{ textAlign: 'right' }}>{formatCurrency(arenaPrizes.total)}</td></tr>
+                    <tr className="totals-row"><td colSpan={2}><b>Balance incl. Arena prizes</b> <span className="muted small">(positive = owes the company, negative = the company owes)</span></td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(closedTotals.balance + arenaPrizes.total)}</td></tr>
+                  </tfoot>
+                </table>
+              </div>
             )}
           </section>
         )}

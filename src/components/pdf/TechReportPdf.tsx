@@ -18,6 +18,7 @@ import {
     balanceTone,
 } from './ReportShared';
 import type { PdfReportData, PdfRow, PdfTotals } from './types';
+import { arenaPrizeSnapshotEntries } from './types';
 
 // Column layout for Tech Report — flex weights sum to ~100 so the row fits
 // landscape A4 without horizontal scroll. Sign convention (2026-06-08):
@@ -119,7 +120,7 @@ const TotalsRow = ({ totals }: { totals: PdfTotals }) => (
 
 /** The report's pages, without a <Document>, so several reports can share one PDF. */
 export function TechReportPages({ data }: { data: PdfReportData }) {
-    const { techName, locationName, startDate, endDate, appliedPct, rows, totals, stats, generatedAt, logoSrc } = data;
+    const { techName, locationName, startDate, endDate, appliedPct, rows, totals, stats, generatedAt, logoSrc, arenaPrizes } = data;
     const statusSlices = stats.statusStats.map((st, i) => ({
         label: st.key,
         value: st.count,
@@ -175,6 +176,7 @@ export function TechReportPages({ data }: { data: PdfReportData }) {
                                 { label: 'Balance',        value: totals.balance,         weight: 'strong', tone: 'auto' },
                                 { label: 'Tips',           value: totals.tipsTotal,       sub: true },
                                 { label: 'Balance + Tips', value: totals.balanceWithTips, weight: 'strong', tone: 'auto' },
+                                ...arenaPrizeSnapshotEntries(arenaPrizes, totals.balance),
                             ]}
                         />
                     </MidRow>

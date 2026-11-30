@@ -160,6 +160,13 @@ export default function RulesEditor({
         </div>
         <div className="portal-grid-3" style={{ marginTop: 10 }}>
           <Num label="Weekly budget" prefix="$" step="0.01" value={r.prizes.budgetCents / 100} onChange={(v) => set((x) => { x.prizes.budgetCents = toCents(v); })} hint="Can't exceed the owner's ceiling." />
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }} data-testid="arena-lm-prize-share">
+            <span className="portal-label">Location manager pays (% of each prize)</span>
+            <input className="portal-input" type="number" min={0} max={100} step={1} placeholder="50 (default)"
+              value={r.prizes.locationManagerShareBp === undefined ? "" : r.prizes.locationManagerShareBp / 100}
+              onChange={(e) => set((x) => { if (e.target.value === "") delete x.prizes.locationManagerShareBp; else x.prizes.locationManagerShareBp = Math.round(Number(e.target.value) * 100); })} />
+            <span className="muted small">When the owner posts approved prizes to the Balance Reports, the winner&apos;s location manager is charged this share. Empty = 50%.</span>
+          </label>
         </div>
         <p className="small" style={{ margin: "6px 0 0", color: maxPayout > r.prizes.budgetCents ? "var(--ds-crit-text)" : undefined }}>
           Most this week can pay: {dollars(maxPayout)} of {dollars(r.prizes.budgetCents)} budget.

@@ -27,6 +27,7 @@ test("no business constants outside the seed template (config.ts)", () => {
     "source-snapshot.ts": [/\/ 100\)/], // cents → dollars in change labels
     "participation.ts": [/const MAX_REASON = 500;/, /const MAX_ID = 200;/], // text-length limits (same reason cap as the allowlist)
     "group-message.ts": [/const CENTS_PER_DOLLAR = 100;/, /const BP_PER_PERCENT = 100;/], // unit conversions for the Hebrew message
+    "prize-credits.ts": [/const CENTS_PER_DOLLAR = 100;/, /const BP_PER_PERCENT = 100;/], // unit conversions for prize report lines
     "config.ts": [/.*/], // the seed lives here
   };
   for (const f of runtimeFiles) {

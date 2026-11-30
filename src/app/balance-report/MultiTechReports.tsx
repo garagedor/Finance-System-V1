@@ -33,8 +33,11 @@ type TechReport = {
   location: string;
   appliedPct: number;
   rows: Row[];
+  /** 317 LIVE ARENA prize lines in the range (separate from the job rows). */
+  prizes: { available: boolean; total: number; count: number };
   error?: string;
 };
+const NO_PRIZES = { available: true, total: 0, count: 0 };
 
 type Sums = { paid: number; profit: number; share: number; cash: number; tips: number; balance: number; balanceWithTips: number };
 
@@ -94,9 +97,11 @@ export default function MultiTechReports({
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             const rows = ((data.rows ?? []) as Row[]).filter((r) => (r.status || '') === 'Closed');
-            out[i] = { tech, location, appliedPct: Number(data.appliedPct) || 0, rows };
+            const ap = data.arenaPrizes as { available?: boolean; total?: number; lines?: unknown[] } | undefined;
+            out[i] = { tech, location, appliedPct: Number(data.appliedPct) || 0, rows,
+              prizes: { available: ap?.available !== false, total: Number(ap?.total) || 0, count: Array.isArray(ap?.lines) ? ap!.lines!.length : 0 } };
           } catch (err) {
-            out[i] = { tech, location, appliedPct: 0, rows: [], error: err instanceof Error ? err.message : 'Failed' };
+            out[i] = { tech, location, appliedPct: 0, rows: [], prizes: NO_PRIZES, error: err instanceof Error ? err.message : 'Failed' };
           }
         }
       };
@@ -112,6 +117,8 @@ export default function MultiTechReports({
 
   const subjectOf = (r: TechReport) => (mode === 'location' ? r.location || r.tech : r.tech);
   const all = sumRows(reports.flatMap((r) => r.rows));
+  const allPrizes = reports.reduce((n, r) => n + r.prizes.total, 0);
+  const anyPrizes = reports.some((r) => r.prizes.count > 0 || !r.prizes.available);
 
   return (
     <div className="bp-multi">
@@ -138,6 +145,8 @@ export default function MultiTechReports({
                 <th>{mode === 'tech' ? 'Tech Payout' : 'LM Share'}</th>
                 <th>Balance</th>
                 <th>Balance + Tips</th>
+                {anyPrizes && <th title="317 LIVE ARENA prizes posted for this period">Arena prizes</th>}
+                {anyPrizes && <th>Balance incl. prizes</th>}
                 <th>Direction</th>
               </tr>
             </thead>
@@ -159,7 +168,9 @@ export default function MultiTechReports({
                     <td>{formatCurrency(s.share)}</td>
                     <td style={{ fontWeight: 600 }}>{formatCurrency(s.balance)}</td>
                     <td>{formatCurrency(s.balanceWithTips)}</td>
-                    <td>{direction(s.balance, subjectOf(r))}</td>
+                    {anyPrizes && <td>{!r.prizes.available ? 'could not load' : r.prizes.count ? formatCurrency(r.prizes.total) : '—'}</td>}
+                    {anyPrizes && <td style={{ fontWeight: 600 }}>{formatCurrency(s.balance + r.prizes.total)}</td>}
+                    <td>{direction(s.balance + r.prizes.total, subjectOf(r))}</td>
                   </tr>
                 );
               })}
@@ -174,6 +185,8 @@ export default function MultiTechReports({
                   <td>{formatCurrency(all.share)}</td>
                   <td>{formatCurrency(all.balance)}</td>
                   <td>{formatCurrency(all.balanceWithTips)}</td>
+                  {anyPrizes && <td>{formatCurrency(allPrizes)}</td>}
+                  {anyPrizes && <td>{formatCurrency(all.balance + allPrizes)}</td>}
                   <td />
                 </tr>
               </tfoot>
@@ -197,7 +210,8 @@ export default function MultiTechReports({
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="bp-pill">{r.rows.length} closed</span>
                 <span className="bp-pill">
-                  Balance <strong>{formatCurrency(s.balance)}</strong> · {direction(s.balance, subjectOf(r))}
+                  Balance <strong>{formatCurrency(s.balance + r.prizes.total)}</strong> · {direction(s.balance + r.prizes.total, subjectOf(r))}
+                  {r.prizes.count > 0 && <> · incl. Arena prizes {formatCurrency(r.prizes.total)}</>}
                 </span>
                 <button type="button" className="bp-pill bp-multi-link" onClick={() => onOpen(r.tech)}>
                   Open full report

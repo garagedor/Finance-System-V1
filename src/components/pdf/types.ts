@@ -82,4 +82,19 @@ export type PdfReportData = {
     generatedAt: string;
     /** Data-URL of the company logo (public/lbs-logo.png) if present. */
     logoSrc?: string | null;
+    /** 317 LIVE ARENA prize lines dated in the range (balance sign; separate from the job totals). */
+    arenaPrizes?: { available: boolean; lines: { creditId: string; date: string; label: string; balanceEffect: number }[]; total: number };
 };
+
+type SnapshotLike = { label: string; value: number; weight?: 'normal' | 'strong'; tone?: 'pos' | 'neg' | 'auto'; sub?: boolean; badge?: string } | 'divider';
+/** Extra "Quick Totals" entries for Arena prizes; none when there are no prizes (PDF unchanged). */
+export function arenaPrizeSnapshotEntries(p: PdfReportData['arenaPrizes'], jobBalance: number): SnapshotLike[] {
+    if (!p) return [];
+    if (!p.available) return ['divider', { label: 'Arena prizes: NOT LOADED, regenerate', value: 0, badge: 'CHECK' }];
+    if (p.lines.length === 0) return [];
+    return [
+        'divider',
+        ...p.lines.map((l) => ({ label: `Arena prize ${l.date}`, value: l.balanceEffect, sub: true as const })),
+        { label: 'Balance incl. Arena prizes', value: jobBalance + p.total, weight: 'strong' as const, tone: 'auto' as const },
+    ];
+}
