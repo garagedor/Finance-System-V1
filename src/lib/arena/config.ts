@@ -144,6 +144,8 @@ export function validateRules(
     if (!isNum(c.weight) || c.weight < 0) p.push(`${name} weight must be ≥ 0`);
     if (!isNum(c.cap) || c.cap < 1) p.push(`${name} cap must be ≥ 1`);
   }
+  if (rules.scoring.rankQualifiedFirst !== undefined && typeof rules.scoring.rankQualifiedFirst !== "boolean")
+    p.push("rank qualified technicians first must be true or false");
   const m = rules.scoring.methodology;
   if (m !== undefined && !SCORING_METHODOLOGIES.includes(m)) p.push(`unknown scoring methodology "${String(m)}"`);
   // Weights are part of WEIGHTED_V0 only; BALANCED_PERFORMANCE_V1 ignores them.

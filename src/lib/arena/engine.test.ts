@@ -553,3 +553,39 @@ test("Balanced Performance seed keeps the Standard Week eligibility minimums exa
   assert.deepEqual(SEED_BALANCED_PERFORMANCE.participants, SEED_STANDARD_WEEK.participants);
   assert.equal(SEED_BALANCED_PERFORMANCE.scoring.methodology, "BALANCED_PERFORMANCE_V1");
 });
+
+test("rankQualifiedFirst: every qualified competitor ranks above every non-qualified one; prizes unchanged; absent = score only", () => {
+  // Ann: 5 jobs, all closed at $2,000 → top score, but misses the 10-job minimum.
+  // Bob, Cid, Dee: 10+ jobs, qualified, lower scores.
+  const jobs = [
+    ...many(5, "Ann", "Closed", 2000),
+    ...many(10, "Bob", "Closed", 600),
+    ...many(6, "Cid", "Closed", 800), ...many(5, "Cid", "Estimate", 0),
+    ...many(6, "Dee", "Closed", 900), ...many(6, "Dee", "Estimate", 0),
+  ];
+  const names = ["Ann", "Bob", "Cid", "Dee"];
+  const base = cloneRules(SEED_STANDARD_WEEK);
+  base.scoring.methodology = "BALANCED_PERFORMANCE_V1";
+  const plain = run(jobs, names, base);
+  const q = cloneRules(base);
+  q.scoring.rankQualifiedFirst = true;
+  const vctx = { knownStatuses: q.qualifying.statuses, ceilingCents: 10_000_000 };
+  assert.deepEqual(validateRules(q, vctx), []);
+  const first = run(jobs, names, q);
+  assert.equal(row(plain, "Ann").rank, 1);
+  assert.equal(row(plain, "Ann").eligible, false);
+  for (const n of ["Bob", "Cid", "Dee"]) assert.equal(row(plain, n).eligible, true, `${n} qualified`);
+  assert.equal(row(first, "Ann").rank, 4); // below every qualified competitor
+  for (const n of ["Bob", "Cid", "Dee"]) assert.equal(row(first, n).rank, row(plain, n).rank - 1);
+  for (const n of names) {
+    assert.equal(row(first, n).prizePosition, row(plain, n).prizePosition, `${n} prize place`);
+    assert.equal(row(first, n).prizeCents, row(plain, n).prizeCents, `${n} prize`);
+    assert.equal(row(first, n).score, row(plain, n).score, `${n} score`);
+  }
+  // The flag is part of the rules fingerprint only when set (older rule versions keep their hash).
+  assert.equal(rulesHash(base), rulesHash(cloneRules(base)));
+  assert.notEqual(rulesHash(q), rulesHash(base));
+  const bad = cloneRules(base) as ArenaRules & { scoring: { rankQualifiedFirst: unknown } };
+  bad.scoring.rankQualifiedFirst = "yes";
+  assert.ok(validateRules(bad, vctx).some((x) => /rank qualified technicians first/.test(x)));
+});

@@ -104,3 +104,22 @@ test("level on score with the rank above: no '0 points to pass', and the raise s
   assert.equal(raise.length, 1);
   assert.equal(raise[0].text, "Close 1 more job (closing rate 42.9% → 50%) to pass #1");
 });
+
+test("rankQualifiedFirst: rules view says so; a non-qualified technician below a qualified one gets no 'points to pass' step", () => {
+  const r = cloneRules(SEED_BALANCED_PERFORMANCE);
+  r.eligibility = { minQualifyingJobs: 10, minAvgTicketCents: 40000, minClosingRateBp: 4000, ...(r.eligibility.jobCountBasis ? { jobCountBasis: r.eligibility.jobCountBasis } : {}) };
+  r.scoring.rankQualifiedFirst = true;
+  assert.equal(rulesView(r).rankQualifiedFirst, true);
+  assert.equal(rulesView(V1()).rankQualifiedFirst, undefined);
+  // Ann: qualified (10 jobs, 60%, $600). Bo: higher score but only 5 jobs → not qualified → ranked below Ann.
+  const s = standings(r, [...person("Ann", 10, 6, 1000), ...person("Bo", 5, 5, 2000)], ["Ann", "Bo"]);
+  const bo = s.find((x) => x.competitorId === "u_Bo")!;
+  const ann = s.find((x) => x.competitorId === "u_Ann")!;
+  assert.equal(ann.rank, 1);
+  assert.equal(bo.rank, 2);
+  assert.ok(bo.score > ann.score);
+  const view = myStanding(bo, s, r, "live");
+  assert.equal(view.pointsToNextRank, null);
+  assert.ok(!view.nextSteps.some((x) => x.kind === "rank"));
+  assert.ok(view.nextSteps.some((x) => x.kind === "jobs"));
+});

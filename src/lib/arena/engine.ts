@@ -159,7 +159,10 @@ const TIE_VALUE: Record<TieBreakKey, (r: CompetitorResult) => number> = {
  */
 export function compareRanking(rules: ArenaRules) {
   const v1 = methodologyOf(rules) === "BALANCED_PERFORMANCE_V1";
+  const qualifiedFirst = rules.scoring.rankQualifiedFirst === true;
   return (a: CompetitorResult, b: CompetitorResult): number => {
+    // Performance gates only (never the account standing, which stays private).
+    if (qualifiedFirst && a.eligible !== b.eligible) return a.eligible ? -1 : 1;
     if (a.score !== b.score) return b.score - a.score;
     if (v1) {
       const ma = Math.max(a.closingScore, a.avgScore), mb = Math.max(b.closingScore, b.avgScore);

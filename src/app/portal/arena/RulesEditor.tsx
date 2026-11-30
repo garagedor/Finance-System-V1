@@ -125,6 +125,11 @@ export default function RulesEditor({
             ? <>Each metric scores 100 at its target: <b>C</b> = 100 × closing rate ÷ target, <b>A</b> = 100 × AVG ticket ÷ target, each capped at cap × 100. <b>Final score = the lower of C and A</b> (no sum, no average), so a technician only rises by improving the weaker metric. Ties: the higher of C and A, then more assigned jobs, then account id. These are scoring targets, separate from the eligibility minimums above.</>
             : <>Score = closing-rate weight × min(rate ÷ target, cap) + AVG-ticket weight × min(AVG ÷ target, cap).</>}
         </p>
+        <label style={{ marginBottom: 8 }} data-testid="arena-rank-qualified-first">
+          <input type="checkbox" checked={r.scoring.rankQualifiedFirst === true}
+            onChange={(e) => set((x) => { if (e.target.checked) x.scoring.rankQualifiedFirst = true; else delete x.scoring.rankQualifiedFirst; })} />
+          <span>Rank qualified technicians first <span className="muted small">— everyone who met all three minimums is placed above everyone who did not, then by score. Prizes are unchanged (they already need all three).</span></span>
+        </label>
         <div className="portal-grid-3">
           {!v1 && <Num label="Closing rate weight" suffix="pts" value={r.scoring.closingRate.weight} onChange={(v) => set((x) => { x.scoring.closingRate.weight = Number(v); })} />}
           <Num label={v1 ? "Closing rate scoring target" : "Closing rate target"} suffix="%" step="0.01" value={r.scoring.closingRate.targetBp / 100} onChange={(v) => set((x) => { x.scoring.closingRate.targetBp = toBp(v); })} />

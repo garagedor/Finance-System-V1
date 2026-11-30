@@ -54,6 +54,13 @@ export interface ArenaRules {
      *                           score = min(C, A); weights and tieBreak unused.
      */
     methodology?: ScoringMethodology;
+    /**
+     * ADDED 2026-11-30 (owner): rank every competitor who met all three gates above
+     * everyone who did not, then by score. ABSENT/false = rank by score only (every
+     * rule version written before the field existed, reproducible bit-for-bit).
+     * Prize places and Most Improved are unchanged by it (they already need all gates).
+     */
+    rankQualifiedFirst?: boolean;
     closingRate: { weight: number; targetBp: number; cap: number };
     avgTicket: { weight: number; targetCents: number; cap: number };
   };

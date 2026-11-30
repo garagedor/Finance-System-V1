@@ -79,6 +79,9 @@ export interface RulesView {
   mostImprovedCents: number | null;
   showPotentialPrize: boolean;
   refreshSeconds: number;
+  /** ADDED (additive, apiVersion 1): true = everyone who met all three requirements is ranked
+   *  above everyone who did not, then by score. Absent = ranked by score only. */
+  rankQualifiedFirst?: boolean;
 }
 
 export interface LeaderboardRow {

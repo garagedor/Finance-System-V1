@@ -54,6 +54,7 @@ export function rulesView(rules: ArenaRules): RulesView {
     mostImprovedCents: rules.mostImproved.enabled ? rules.mostImproved.amountCents : null,
     showPotentialPrize: rules.display.showPotentialPrize,
     refreshSeconds: rules.display.refreshSeconds,
+    ...(s.rankQualifiedFirst === true ? { rankQualifiedFirst: true } : {}),
   };
 }
 
@@ -152,7 +153,9 @@ export function myStanding(
     nextSteps.push({ kind: "avg_ticket", amount: short, text: `${money(short)} more profit this week to reach the ${money(e.minAvgTicketCents)} AVG TICKET` });
   }
   const sorted = [...rows].sort((a, b) => a.rank - b.rank);
-  const above = me && me.rank > 1 ? sorted.find((x) => x.rank === me.rank - 1) : undefined;
+  const above0 = me && me.rank > 1 ? sorted.find((x) => x.rank === me.rank - 1) : undefined;
+  // Qualified-first ranking: score points alone never pass a qualified technician; qualifying does.
+  const above = rules.scoring.rankQualifiedFirst === true && above0 && above0.eligible && !s.eligible ? undefined : above0;
   const pointsToNextRank = above ? r2(Math.max(0, above.score - s.score)) : null;
   if (above && pointsToNextRank !== null && phase === "live")
     nextSteps.push({
