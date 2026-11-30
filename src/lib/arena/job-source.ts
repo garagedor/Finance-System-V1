@@ -145,10 +145,33 @@ export async function lookupJobs(db: Db, ids: string[]): Promise<Record<string, 
   return out;
 }
 
-/** One counted job as the Control Center drill-down shows it. NO customer data (name, phone, address). */
+/** How each payment field is labelled (same labels as the CRM jobs table). */
+export const PAYMENT_FIELDS: readonly [string, string][] = [
+  ["techPaidCash", "Tech Cash"], ["totalPaidCard", "Card"], ["totalPaidCompanyCheck", "Company Check"],
+  ["totalPaidFinance", "Finance"], ["totalPaidCompanyCash", "Company Cash"], ["lmCash", "LM Cash"], ["lmCheck", "LM Check"],
+];
+
+/** Payments recorded on a job: every payment field with a non-zero amount, in dollars. */
+export function paymentsOf(doc: Record<string, unknown>): { method: string; amount: number }[] {
+  const out: { method: string; amount: number }[] = [];
+  for (const [field, method] of PAYMENT_FIELDS) {
+    const raw = doc[field];
+    const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.replace(/[$,\s]/g, "")) : NaN;
+    if (Number.isFinite(n) && n !== 0) out.push({ method, amount: n });
+  }
+  return out;
+}
+
+/**
+ * One counted job as the Control Center drill-down shows it (ADMIN ONLY, never a technician API).
+ * Owner decision 2026-11-30: the service address and the payment methods are shown; the
+ * customer's name and phone number are not.
+ */
 export interface JobDetail {
   id: string;
   invoiceNumber: string | null;
+  address: string | null;
+  payments: { method: string; amount: number }[];
   /** Current CRM values (null = the job was deleted or has no valid date now). */
   now: ArenaJob | null;
 }
@@ -165,6 +188,7 @@ export async function jobDetails(db: Db, ids: string[]): Promise<JobDetail[]> {
   return ids.map((id) => {
     const d = found.get(id);
     const inv = d && typeof d.invoiceNumber === "string" && d.invoiceNumber.trim() ? d.invoiceNumber.trim() : null;
-    return { id, invoiceNumber: inv, now: d ? toArenaJob(d) : null };
+    const address = d && typeof d.address === "string" && d.address.trim() ? d.address.trim() : null;
+    return { id, invoiceNumber: inv, address, payments: d ? paymentsOf(d) : [], now: d ? toArenaJob(d) : null };
   });
 }

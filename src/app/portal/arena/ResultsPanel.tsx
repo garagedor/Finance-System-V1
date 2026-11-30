@@ -30,7 +30,7 @@ const gatesOf = (r: Row, t: Thresholds | undefined) => r.gates ?? {
 };
 const APP_LINK = "https://the-convert.vercel.app";
 
-interface DrillJob { id: string; invoiceNumber: string | null; date: string | null; status: string | null; profit: number | null; changedSince: boolean; deleted: boolean }
+interface DrillJob { id: string; invoiceNumber: string | null; address?: string | null; payments?: { method: string; amount: number }[]; date: string | null; status: string | null; profit: number | null; changedSince: boolean; deleted: boolean }
 interface Drill {
   snapshot: { id: string; kind: string; computedAt: string; stored: boolean } | null;
   competitor?: { competitorId: string; displayName: string; assignedJobs: number; closedJobs: number; xCloseJobs: number; qualifyingJobs: number };
@@ -65,12 +65,16 @@ function JobsDrill({ week, competitorId, onClose }: { week: string; competitorId
       {d && d.jobs.length > 0 && (
         <div style={{ overflowX: "auto" }}>
           <table className="portal-table">
-            <thead><tr><th>Date</th><th>Status</th><th>Invoice</th><th style={{ textAlign: "right" }}>Profit</th><th>Note</th></tr></thead>
+            <thead><tr><th>Date</th><th>Status</th><th>Invoice</th><th>Address</th><th>Payment</th><th style={{ textAlign: "right" }}>Profit</th><th>Note</th></tr></thead>
             <tbody>{d.jobs.map((j) => (
               <tr key={j.id}>
                 <td>{j.date ?? "—"}</td>
                 <td>{j.status || "—"}</td>
                 <td>{j.invoiceNumber ?? <span className="muted">—</span>}</td>
+                <td style={{ minWidth: 180 }}>{j.address ?? <span className="muted">—</span>}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{j.payments && j.payments.length
+                  ? j.payments.map((p) => <div key={p.method}>{p.method} <span className="muted">{dollars(Math.round(p.amount * 100))}</span></div>)
+                  : <span className="muted">—</span>}</td>
                 <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{j.profit === null ? "—" : dollars(Math.round(j.profit * 100))}</td>
                 <td className="small">{j.deleted ? <span className="text-danger">deleted in the CRM since</span> : j.changedSince ? <span className="text-danger">changed in the CRM since</span> : j.status === "X close" ? <span className="muted">profit not counted</span> : ""}</td>
               </tr>
@@ -78,7 +82,7 @@ function JobsDrill({ week, competitorId, onClose }: { week: string; competitorId
           </table>
         </div>
       )}
-      <div className="muted small">Read-only. Customer names, phones and addresses are never shown here.</div>
+      <div className="muted small">Read-only, admin only. Address and payments are the CRM&apos;s current values; customer names and phone numbers are not shown.</div>
     </div>
   );
 }

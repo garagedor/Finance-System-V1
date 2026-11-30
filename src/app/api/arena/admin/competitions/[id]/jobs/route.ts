@@ -1,7 +1,8 @@
 // GET ?competitor=<id>: the jobs one competitor was scored on in this week's shown
 // snapshot (approved → the approved snapshot; else review / provisional / live).
-// Read-only drill-down for the Control Center. Returns date, status, invoice number
-// and profit only — never customer names, phones or addresses.
+// Read-only drill-down for the Control Center (admin only). Returns date, status, invoice
+// number, profit, the service address and payment methods (owner decision 2026-11-30);
+// never the customer's name or phone number. Address/payments are the CRM's current values.
 import { arenaRoute, BadRequest } from "../../../_lib";
 import { liveSnapshot, reviewSnapshot, ruleVersionOf } from "@/lib/arena/lifecycle";
 import { jobDetails } from "@/lib/arena/job-source";
@@ -35,6 +36,8 @@ export async function GET(req: Request, p: P) {
         return {
           id: d.id,
           invoiceNumber: d.invoiceNumber,
+          address: d.address,
+          payments: d.payments,
           date: used?.date ?? null,
           status: used?.status ?? null,
           profit: used?.profit ?? null,

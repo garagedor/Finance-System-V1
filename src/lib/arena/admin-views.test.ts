@@ -34,3 +34,11 @@ test("toShownRow accepts gate objects (snapshots) and booleans (approved records
   assert.equal(a.miImprovement, 12.5);
   assert.equal(a.prizeEligible, false);
 });
+
+test("payments: every non-zero payment field, CRM labels, numbers or numeric strings", async () => {
+  const { paymentsOf } = await import("./job-source");
+  assert.deepEqual(paymentsOf({ totalPaidCard: 450, techPaidCash: "100", lmCheck: 0, totalPaidFinance: "", totalPaidCompanyCash: "$1,200.50", clientName: "X" }), [
+    { method: "Tech Cash", amount: 100 }, { method: "Card", amount: 450 }, { method: "Company Cash", amount: 1200.5 },
+  ]);
+  assert.deepEqual(paymentsOf({}), []);
+});
