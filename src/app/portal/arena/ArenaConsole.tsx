@@ -12,6 +12,13 @@ import type { Readiness } from "@/lib/arena/review";
 import type { ParticipationRow } from "@/lib/arena/participation";
 import RulesEditor from "./RulesEditor";
 import ResultsPanel from "./ResultsPanel";
+import TrendPanel from "./TrendPanel";
+
+type WeekFilter = "all" | "running" | "to_review" | "approved" | "upcoming" | "official" | "beta";
+const WEEK_FILTERS: [WeekFilter, string][] = [
+  ["all", "All weeks"], ["running", "Running now"], ["to_review", "Waiting for review / approval"], ["approved", "Approved"],
+  ["upcoming", "Draft / scheduled"], ["official", "Official weeks only"], ["beta", "LIVE BETA weeks only"],
+];
 import { api, BETA_LABEL, dollars, nextMonday, STATUS_LABEL, statusPill, weekLabel, when } from "./arena-ui";
 
 interface Overview {
@@ -196,6 +203,15 @@ function Weeks({ data, who, setError, onEdit, done }: {
 }) {
   const [weekStart, setWeekStart] = useState(nextMonday());
   const [resultsFor, setResultsFor] = useState<string | null>(null);
+  const [weekFilter, setWeekFilter] = useState<WeekFilter>("all");
+  const weeks = data.competitions.filter((c) =>
+    weekFilter === "all" ? true
+    : weekFilter === "running" ? c.status === "active" || c.status === "suspended"
+    : weekFilter === "to_review" ? c.status === "provisional" || c.status === "in_review"
+    : weekFilter === "approved" ? c.status === "approved"
+    : weekFilter === "upcoming" ? c.status === "draft" || c.status === "scheduled"
+    : weekFilter === "official" ? !c.beta
+    : c.beta === true);
   const [source, setSource] = useState<string>(data.templates[0]?.templateId ?? "");
   const [asBeta, setAsBeta] = useState(false);
   const run = async (fn: () => Promise<unknown>, msg: string) => {
@@ -248,11 +264,17 @@ function Weeks({ data, who, setError, onEdit, done }: {
       {resultsFor && (
         <ResultsPanel id={resultsFor} canEdit={data.me.canEditRules} who={who} onClose={() => setResultsFor(null)} onChanged={() => done("Results updated.")} />
       )}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }} data-testid="arena-results-filters">
+        <select value={weekFilter} onChange={(e) => setWeekFilter(e.target.value as WeekFilter)} aria-label="Show weeks">
+          {WEEK_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+        <span className="muted small">{weeks.length} of {data.competitions.length} week(s)</span>
+      </div>
       <div className="portal-card" style={{ padding: 0, overflow: "hidden" }}>
         <table className="portal-table">
           <thead><tr><th>Week</th><th>Status</th><th>Rules</th><th>Created</th><th>Actions</th></tr></thead>
           <tbody>
-            {data.competitions.map((c) => {
+            {weeks.map((c) => {
               const owner = data.me.isOwner, edit = data.me.canEditRules;
               return (
                 <tr key={c._id}>
@@ -282,10 +304,12 @@ function Weeks({ data, who, setError, onEdit, done }: {
               );
             })}
             {data.competitions.length === 0 && <tr><td colSpan={5} className="muted">No weeks yet.</td></tr>}
+            {data.competitions.length > 0 && weeks.length === 0 && <tr><td colSpan={5} className="muted">No weeks match this filter.</td></tr>}
           </tbody>
         </table>
       </div>
       <p className="muted small" style={{ margin: 0 }}>Admins prepare and schedule weeks. Only the owner starts, changes, suspends or cancels a running week, and only the owner approves results. A BETA week ({BETA_LABEL}) can never be approved.</p>
+      <TrendPanel />
     </div>
   );
 }

@@ -2,8 +2,9 @@
 // Results of one week: live standings, freeze, review (re-check against late
 // CRM entries, provisional-vs-review diff) and the owner's approval. Every
 // action is re-checked server-side; approval is owner-only there.
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, BETA_LABEL, dollars, STATUS_LABEL, statusPill, weekLabel, when } from "./arena-ui";
+import { buildGroupMessage, nearMiss } from "@/lib/arena/group-message";
 
 interface Row {
   competitorId: string; displayName: string; location: string; rank: number; score: number; eligible: boolean;
@@ -12,6 +13,99 @@ interface Row {
   prizeEligible?: boolean;
   closingScore?: number; avgScore?: number; limitingMetric?: string | null;
   account?: { state: string; reason: string; checkedAt: string | null; lastKnown: boolean } | null;
+  gates?: { jobs: boolean; avgTicket: boolean; closingRate: boolean };
+  miImprovement?: number | null;
+}
+type Thresholds = { minJobs: number; minAvgTicketCents: number; minClosingRateBp: number };
+type SortKey = "rank" | "name" | "location" | "score" | "jobs" | "closing" | "avg" | "prize";
+type Filter = "all" | "prize" | "qualified" | "near" | "missing_jobs" | "missing_avg" | "missing_cr";
+const FILTERS: [Filter, string][] = [
+  ["all", "Everyone"], ["prize", "Prize places"], ["qualified", "Qualified (all 3 met)"], ["near", "Close to qualifying"],
+  ["missing_jobs", "Missing: jobs"], ["missing_avg", "Missing: AVG ticket"], ["missing_cr", "Missing: closing rate"],
+];
+const gatesOf = (r: Row, t: Thresholds | undefined) => r.gates ?? {
+  jobs: !!t && r.qualifyingJobs >= t.minJobs,
+  avgTicket: !!t && r.avgTicket * 100 >= t.minAvgTicketCents,
+  closingRate: !!t && r.closingRate * 10_000 >= t.minClosingRateBp,
+};
+const APP_LINK = "https://the-convert.vercel.app";
+
+interface DrillJob { id: string; invoiceNumber: string | null; date: string | null; status: string | null; profit: number | null; changedSince: boolean; deleted: boolean }
+interface Drill {
+  snapshot: { id: string; kind: string; computedAt: string; stored: boolean } | null;
+  competitor?: { competitorId: string; displayName: string; assignedJobs: number; closedJobs: number; xCloseJobs: number; qualifyingJobs: number };
+  jobs: DrillJob[];
+}
+
+/** Read-only list of the jobs one technician was scored on (no customer data). */
+function JobsDrill({ week, competitorId, onClose }: { week: string; competitorId: string; onClose: () => void }) {
+  const [d, setD] = useState<Drill | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<Drill>(`/api/arena/admin/competitions/${week}/jobs?competitor=${encodeURIComponent(competitorId)}`)
+      .then((x) => { if (live) setD(x); })
+      .catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [week, competitorId]);
+  return (
+    <div className="portal-card" style={{ margin: "4px 0", padding: 10 }} data-testid="arena-drill">
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <b>{d?.competitor ? `${d.competitor.displayName}: ${d.jobs.length} job(s) scored` : "Jobs scored"}</b>
+        <button className="portal-btn" onClick={onClose}>Close</button>
+      </div>
+      {err && <div className="text-danger small">{err}</div>}
+      {!d && !err && <div className="muted small">Loading jobs…</div>}
+      {d?.competitor && (
+        <div className="muted small" style={{ margin: "4px 0" }}>
+          {d.competitor.assignedJobs} assigned · {d.competitor.closedJobs} closed · {d.competitor.xCloseJobs} X close (no profit counted) · {d.competitor.qualifyingJobs} counted toward the minimum
+          {d.snapshot && <> · from the {d.snapshot.kind} snapshot of {when(d.snapshot.computedAt)}{d.snapshot.stored ? " (stored job set)" : ""}</>}
+        </div>
+      )}
+      {d && d.jobs.length > 0 && (
+        <div style={{ overflowX: "auto" }}>
+          <table className="portal-table">
+            <thead><tr><th>Date</th><th>Status</th><th>Invoice</th><th style={{ textAlign: "right" }}>Profit</th><th>Note</th></tr></thead>
+            <tbody>{d.jobs.map((j) => (
+              <tr key={j.id}>
+                <td>{j.date ?? "—"}</td>
+                <td>{j.status || "—"}</td>
+                <td>{j.invoiceNumber ?? <span className="muted">—</span>}</td>
+                <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{j.profit === null ? "—" : dollars(Math.round(j.profit * 100))}</td>
+                <td className="small">{j.deleted ? <span className="text-danger">deleted in the CRM since</span> : j.changedSince ? <span className="text-danger">changed in the CRM since</span> : j.status === "X close" ? <span className="muted">profit not counted</span> : ""}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      <div className="muted small">Read-only. Customer names, phones and addresses are never shown here.</div>
+    </div>
+  );
+}
+
+/** Hebrew message for the technicians' WhatsApp group (copy, then paste in the group). */
+function GroupMessageBox({ text, onClose }: { text: string; onClose: () => void }) {
+  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied("ok"); }
+    catch { setCopied("fail"); }
+  };
+  return (
+    <div className="portal-card" style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="arena-group-message">
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <b>Group message (Hebrew)</b>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className="portal-btn portal-btn-primary" onClick={copy} data-testid="arena-group-copy">Copy message</button>
+          <button className="portal-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+      <textarea readOnly dir="rtl" lang="he" value={text} rows={Math.min(24, text.split("\n").length + 1)}
+        onFocus={(e) => e.currentTarget.select()} style={{ width: "100%", fontFamily: "inherit", fontSize: 14, lineHeight: 1.5 }} />
+      <div className="muted small">
+        {copied === "ok" ? "Copied. Paste it into the technicians' WhatsApp group." : copied === "fail" ? "Copy was blocked by the browser: click in the box, select all and copy." : "Only positive mentions: the top places, technicians close to qualifying and Most Improved. Nothing is sent from here."}
+      </div>
+    </div>
+  );
 }
 type Side = { rank: number; score: number; eligible: boolean; account?: string | null; prizeEligible?: boolean; prizeCents: number };
 const side = (x: Side | null) =>
@@ -85,6 +179,7 @@ function LateChanges({ r, title, sides = ["Freeze job set", "Corrected CRM"] }: 
 }
 
 interface Results {
+  thresholds?: Thresholds;
   competition: { _id: string; weekStart: string; status: string; devEarlyClose?: boolean; beta?: boolean };
   methodology?: "WEIGHTED_V0" | "BALANCED_PERFORMANCE_V1";
   /** Absent on older servers = qualifying. */
@@ -113,6 +208,12 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
   const [d, setD] = useState<Results | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [loc, setLoc] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "rank", dir: 1 });
+  const [drill, setDrill] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const load = useCallback(async () => {
     try { setD(await api<Results>(`/api/arena/admin/competitions/${id}/results`)); setError(null); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -149,6 +250,51 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
   const v1 = d.methodology === "BALANCED_PERFORMANCE_V1";
   const beta = d.beta === true || d.competition.beta === true;
   const assignedBasis = d.jobCountBasis === "assigned";
+  const locations = [...new Set(rows.map((r) => r.location).filter(Boolean))].sort();
+  const t = d.thresholds;
+  const needle = q.trim().toLowerCase();
+  const shownRows = rows
+    .filter((r) => !needle || r.displayName.toLowerCase().includes(needle) || r.location.toLowerCase().includes(needle))
+    .filter((r) => !loc || r.location === loc)
+    .filter((r) => {
+      const g = gatesOf(r, t);
+      switch (filter) {
+        case "prize": return r.prizeCents > 0;
+        case "qualified": return r.eligible;
+        case "near": return !!t && nearMiss({ ...r, assignedJobs: r.assignedJobs ?? r.qualifyingJobs, closedJobs: r.closedJobs ?? 0, gates: g }, t) !== null;
+        case "missing_jobs": return !g.jobs;
+        case "missing_avg": return !g.avgTicket;
+        case "missing_cr": return !g.closingRate;
+        default: return true;
+      }
+    })
+    .sort((a, b) => {
+      const v = (r: Row): number | string => sort.key === "name" ? r.displayName.toLowerCase() : sort.key === "location" ? r.location.toLowerCase()
+        : sort.key === "score" ? -r.score : sort.key === "jobs" ? -r.qualifyingJobs : sort.key === "closing" ? -r.closingRate
+        : sort.key === "avg" ? -r.avgTicket : sort.key === "prize" ? -r.prizeCents : r.rank;
+      const x = v(a), y = v(b);
+      return (x < y ? -1 : x > y ? 1 : a.rank - b.rank) * sort.dir;
+    });
+  const th = (key: SortKey, label: ReactNode, title?: string) => (
+    <th title={title} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+      <button type="button" className="arena-sort" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
+        {label}{sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+      </button>
+    </th>
+  );
+  const makeMessage = () => {
+    if (!t) { setError("This server did not send the week's thresholds; refresh the page."); return; }
+    const mode = d.approved ? "approved" : st === "active" || st === "suspended" ? "live" : "closed";
+    setMessage(buildGroupMessage({
+      mode, beta, weekStart: d.competition.weekStart, closesAt: d.window.closesAt, now: new Date(), thresholds: t, link: APP_LINK,
+      rows: rows.map((r) => ({
+        displayName: r.displayName, rank: r.rank, score: r.score, eligible: r.eligible, prizeEligible: r.prizeEligible,
+        qualifyingJobs: r.qualifyingJobs, assignedJobs: r.assignedJobs ?? r.qualifyingJobs, closedJobs: r.closedJobs ?? 0,
+        closingRate: r.closingRate, avgTicket: r.avgTicket, prizePosition: r.prizePosition, prizeCents: r.prizeCents,
+        wonMostImproved: r.wonMostImproved, miImprovement: r.miImprovement ?? null, gates: gatesOf(r, t),
+      })),
+    }));
+  };
   return (
     <div className="portal-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -175,9 +321,12 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
           {canEdit && d.isOwner && st === "in_review" && !beta &&
             <button className="portal-btn portal-btn-primary" disabled={busy || !d.approvalOpen || d.blockers.length > 0} onClick={approve}
               title={!d.approvalOpen ? "Approval opens after the review window" : d.blockers.join("; ")}>Approve winners</button>}
+          {rows.length > 0 && <button className="portal-btn" onClick={makeMessage} data-testid="arena-group-message-btn" title="Hebrew summary for the technicians' WhatsApp group">Group message (Hebrew)</button>}
+          {rows.length > 0 && <a className="portal-btn" href={`/api/arena/admin/competitions/${id}/export`} data-testid="arena-export">Export to Excel</a>}
           <button className="portal-btn" onClick={onClose}>Close</button>
         </div>
       </div>
+      {message !== null && <GroupMessageBox text={message} onClose={() => setMessage(null)} />}
       {beta && (
         <div className="portal-alert portal-alert-warn" role="status" data-testid="arena-results-beta">
           <div>
@@ -269,13 +418,29 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
           </ul>
         </div>
       )}
+      {rows.length > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid="arena-results-filters">
+          <input type="search" placeholder="Search technician or location" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search technician or location" style={{ minWidth: 200 }} />
+          <select value={loc} onChange={(e) => setLoc(e.target.value)} aria-label="Location">
+            <option value="">All locations</option>
+            {locations.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label="Show">
+            {FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+          <span className="muted small">{shownRows.length} of {rows.length} shown · click a technician to see their jobs</span>
+        </div>
+      )}
       <div style={{ overflowX: "auto" }}>
         <table className="portal-table">
-          <thead><tr><th>#</th><th>Technician</th><th>Location</th>{v1 && <><th title="100 × closing rate ÷ target (capped)">C</th><th title="100 × AVG ticket ÷ target (capped)">A</th><th>Limiting</th></>}<th>{v1 ? "Final (min)" : "Score"}</th><th title={assignedBasis ? "Every assigned job in the week, any status, minus approved exclusions" : "Jobs with a qualifying status, minus approved exclusions"}>{assignedBasis ? "Assigned jobs (counted)" : "Qual. jobs"}</th><th>Closing</th><th>AVG ticket</th><th>Gates</th><th>Account</th><th>{beta ? "Projected prize (beta, no cash payout)" : "Prize"}</th></tr></thead>
+          <thead><tr>{th("rank", "#")}{th("name", "Technician")}{th("location", "Location")}{v1 && <><th title="100 × closing rate ÷ target (capped)">C</th><th title="100 × AVG ticket ÷ target (capped)">A</th><th>Limiting</th></>}{th("score", v1 ? "Final (min)" : "Score")}{th("jobs", assignedBasis ? "Assigned jobs (counted)" : "Qual. jobs", assignedBasis ? "Every assigned job in the week, any status, minus approved exclusions" : "Jobs with a qualifying status, minus approved exclusions")}{th("closing", "Closing")}{th("avg", "AVG ticket")}<th>Gates</th><th>Account</th>{th("prize", beta ? "Projected prize (beta, no cash payout)" : "Prize")}</tr></thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.competitorId}>
-                <td>{r.rank}</td><td>{r.displayName}</td><td>{r.location}</td>
+            {shownRows.map((r) => (
+              <Fragment key={r.competitorId}>
+              <tr>
+                <td>{r.rank}</td>
+                <td><button type="button" className="arena-link" onClick={() => setDrill(drill === r.competitorId ? null : r.competitorId)} aria-expanded={drill === r.competitorId} data-testid="arena-drill-open">{r.displayName}</button></td>
+                <td>{r.location}</td>
                 {v1 && <><td className={r.limitingMetric === "closingRate" || r.limitingMetric === "both" ? "text-danger" : undefined}>{r.closingScore?.toFixed(2) ?? "—"}</td>
                   <td className={r.limitingMetric === "avgTicket" || r.limitingMetric === "both" ? "text-danger" : undefined}>{r.avgScore?.toFixed(2) ?? "—"}</td>
                   <td>{r.limitingMetric === "closingRate" ? "Closing rate" : r.limitingMetric === "avgTicket" ? "AVG ticket" : r.limitingMetric === "both" ? "Both" : "—"}</td></>}
@@ -283,12 +448,15 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
                 <td>{r.qualifyingJobs}</td>
                 <td>{"closingRate" in r && typeof r.closingRate === "number" ? `${(r.closingRate * 100).toFixed(1)}%` : "—"}</td>
                 <td>{"avgTicket" in r && typeof r.avgTicket === "number" ? dollars(Math.round(r.avgTicket * 100)) : "—"}</td>
-                <td>{r.eligible ? "All met" : "No"}</td>
+                <td>{r.eligible ? "All met" : (() => { const g = gatesOf(r, t); const m = [!g.jobs && "jobs", !g.avgTicket && "AVG", !g.closingRate && "CR"].filter(Boolean); return m.length ? `Missing: ${m.join(" + ")}` : "No"; })()}</td>
                 <td><AccountCell r={r} live={live} /></td>
                 <td>{r.prizeCents ? `${dollars(r.prizeCents)}${r.prizePosition ? ` (#${r.prizePosition})` : " (most improved)"}` : "—"}</td>
               </tr>
+              {drill === r.competitorId && <tr><td colSpan={v1 ? 13 : 10}><JobsDrill week={id} competitorId={r.competitorId} onClose={() => setDrill(null)} /></td></tr>}
+              </Fragment>
             ))}
             {rows.length === 0 && <tr><td colSpan={v1 ? 13 : 10} className="muted">No results yet.</td></tr>}
+            {rows.length > 0 && shownRows.length === 0 && <tr><td colSpan={v1 ? 13 : 10} className="muted">Nobody matches these filters.</td></tr>}
           </tbody>
         </table>
       </div>

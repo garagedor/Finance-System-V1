@@ -36,6 +36,9 @@ export async function GET(_req: Request, p: P) {
         eligible: r.eligible, qualifyingJobs: r.qualifyingJobs, assignedJobs: r.assignedJobs, closedJobs: r.closedJobs,
         closingRate: r.closingRate, avgTicket: r.avgTicket, prizePosition: r.prizePosition, prizeCents: r.prizeCents,
         wonMostImproved: r.wonMostImproved,
+        // Control Center filters / group message: which gates are met, and the Most Improved gain.
+        gates: { jobs: r.gates.jobs.met, avgTicket: r.gates.avgTicket.met, closingRate: r.gates.closingRate.met },
+        miImprovement: r.mostImproved ? r.mostImproved.improvement : null,
         closingScore: r.closingScore ?? 100 * r.closingIndex, avgScore: r.avgScore ?? 100 * r.avgIndex, limitingMetric: r.limitingMetric ?? null,
         // Admin-only: the Weekly Balance account standing and why (never sent to technicians).
         prizeEligible: r.prizeEligible ?? r.eligible,
@@ -49,6 +52,12 @@ export async function GET(_req: Request, p: P) {
       methodology: rv.rules.scoring.methodology ?? "WEIGHTED_V0",
       // What the job minimum counts (absent in older rule versions = qualifying).
       jobCountBasis: rv.rules.eligibility.jobCountBasis ?? "qualifying",
+      // The week's thresholds and prizes (group message, filters).
+      thresholds: {
+        minJobs: rv.rules.eligibility.minQualifyingJobs,
+        minAvgTicketCents: rv.rules.eligibility.minAvgTicketCents,
+        minClosingRateBp: rv.rules.eligibility.minClosingRateBp,
+      },
       // LIVE BETA test week: never approvable; prizes are projections only.
       beta: c.beta === true,
       phase: phaseOf(c, w, now),
@@ -80,7 +89,7 @@ export async function GET(_req: Request, p: P) {
       approved: result && {
         approvedBy: result.approvedBy, approvedAt: result.approvedAt, note: result.note, awardedCents: result.awardedCents,
         contentHash: result.contentHash, snapshotId: result.snapshotId,
-        standings: result.standings.map((s) => ({ competitorId: s.competitorId, displayName: s.displayName, location: s.location, rank: s.rank, score: s.score, eligible: s.eligible, qualifyingJobs: s.qualifyingJobs, closingRate: s.closingRate, avgTicket: s.avgTicket, prizePosition: s.prizePosition, prizeCents: s.prizeCents, wonMostImproved: s.wonMostImproved, closingScore: s.closingScore ?? 100 * s.closingIndex, avgScore: s.avgScore ?? 100 * s.avgIndex, limitingMetric: s.limitingMetric ?? null, prizeEligible: s.prizeEligible ?? s.eligible, account: s.account ? { state: s.account, reason: ACCOUNT_REASON[s.account], checkedAt: null, lastKnown: false } : null })),
+        standings: result.standings.map((s) => ({ competitorId: s.competitorId, displayName: s.displayName, location: s.location, rank: s.rank, score: s.score, eligible: s.eligible, qualifyingJobs: s.qualifyingJobs, assignedJobs: s.assignedJobs, closedJobs: s.closedJobs, gates: s.gates, miImprovement: s.mostImproved?.improvement ?? null, closingRate: s.closingRate, avgTicket: s.avgTicket, prizePosition: s.prizePosition, prizeCents: s.prizeCents, wonMostImproved: s.wonMostImproved, closingScore: s.closingScore ?? 100 * s.closingIndex, avgScore: s.avgScore ?? 100 * s.avgIndex, limitingMetric: s.limitingMetric ?? null, prizeEligible: s.prizeEligible ?? s.eligible, account: s.account ? { state: s.account, reason: ACCOUNT_REASON[s.account], checkedAt: null, lastKnown: false } : null })),
       },
     };
   });

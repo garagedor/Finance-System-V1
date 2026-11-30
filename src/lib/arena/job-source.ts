@@ -144,3 +144,27 @@ export async function lookupJobs(db: Db, ids: string[]): Promise<Record<string, 
   }
   return out;
 }
+
+/** One counted job as the Control Center drill-down shows it. NO customer data (name, phone, address). */
+export interface JobDetail {
+  id: string;
+  invoiceNumber: string | null;
+  /** Current CRM values (null = the job was deleted or has no valid date now). */
+  now: ArenaJob | null;
+}
+
+/** Read-only by-id lookup for the drill-down: the Arena view of each job plus its invoice number. */
+export async function jobDetails(db: Db, ids: string[]): Promise<JobDetail[]> {
+  if (!ids.length) return [];
+  const keys = ids.map((id) => (/^[0-9a-f]{24}$/.test(id) ? new ObjectId(id) : id));
+  const docs = await db
+    .collection(PRODUCTION_JOB_COLLECTION)
+    .find({ _id: { $in: [...keys, ...ids] as never[] } }, { projection: PROJECTION })
+    .toArray();
+  const found = new Map(docs.map((d) => [String(d._id), d as Record<string, unknown>]));
+  return ids.map((id) => {
+    const d = found.get(id);
+    const inv = d && typeof d.invoiceNumber === "string" && d.invoiceNumber.trim() ? d.invoiceNumber.trim() : null;
+    return { id, invoiceNumber: inv, now: d ? toArenaJob(d) : null };
+  });
+}

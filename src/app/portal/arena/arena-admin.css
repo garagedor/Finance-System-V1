@@ -19,3 +19,20 @@
   gap: 8px;
   cursor: pointer;
 }
+/* Results table: sortable headers and technician names are buttons styled as text. */
+.arena-admin .arena-sort,
+.arena-admin .arena-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+.arena-admin .arena-sort { font-weight: inherit; white-space: nowrap; }
+.arena-admin .arena-link { color: var(--ds-accent, #2bb673); text-decoration: underline; text-underline-offset: 2px; }
+.arena-admin .arena-sort:focus-visible,
+.arena-admin .arena-link:focus-visible { outline: 2px solid var(--ds-accent, #2bb673); outline-offset: 2px; border-radius: 3px; }
+.arena-admin [data-testid="arena-results-filters"] input[type="search"],
+.arena-admin [data-testid="arena-results-filters"] select { width: auto; flex: 0 1 auto; }
