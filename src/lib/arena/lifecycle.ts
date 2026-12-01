@@ -821,7 +821,13 @@ export async function approveResults(
   ctx: LifecycleContext,
   id: string,
   by: string,
-  input: { snapshotId: string; note?: string | null },
+  input: {
+    snapshotId: string;
+    note?: string | null;
+    /** Owner decision 2026-12-01: approve now, before the review window opens. A reason is
+     *  required and audited (competition.approve.early). Every other check still applies. */
+    skipReviewWindowReason?: string | null;
+  },
 ): Promise<ResultDoc> {
   const s = await currentSettings(ctx.config);
   if (by !== s.ownerUserId) throw new ArenaAuthorizationError("only the owner can approve Arena results");
@@ -837,8 +843,10 @@ export async function approveResults(
   const rv = await ruleVersionOf(ctx, c);
   const w = windowOf(c, rv);
   const early = c.devEarlyClose === true && ctx.devStack;
-  if (now(ctx) < w.approvalOpensAt && !early)
-    throw new ArenaStateError(`approval opens ${w.approvalOpensAt.toISOString()} (review window)`);
+  const skipReason = (input.skipReviewWindowReason ?? "").trim();
+  const beforeWindow = now(ctx) < w.approvalOpensAt && !early;
+  if (beforeWindow && skipReason.length < 3)
+    throw new ArenaStateError(`approval opens ${w.approvalOpensAt.toISOString()} (review window); the owner may approve now with a reason`);
   const snap = await reviewSnapshot(ctx, id);
   if (!snap || snap._id !== input.snapshotId)
     throw new ArenaStateError("the results changed since you opened them; reload and review again");
@@ -879,6 +887,8 @@ export async function approveResults(
     awardedCents: r.awardedCents,
   });
   await transition(ctx, c, { status: "approved", approvedAt: at });
+  if (beforeWindow)
+    await audit(ctx, "competition.approve.early", id, by, skipReason, { approvalOpensAt: w.approvalOpensAt.toISOString() }, { approvedAt: at });
   await audit(ctx, "competition.approve", id, by, note, "in_review", { status: "approved", snapshotId: snap._id, awardedCents: r.awardedCents, contentHash: doc.contentHash });
   // The ONLY place a result_approved event is created.
   const evs = new Map<string, ArenaEvent[]>();

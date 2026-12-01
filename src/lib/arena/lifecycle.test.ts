@@ -160,6 +160,22 @@ test("approval waits for the review window (Tue 12:00 ET) and needs the snapshot
   assert.equal(JSON.stringify(res).includes("job0"), false, "the approved record holds no job ids");
 });
 
+test("owner may approve before the review window with a reason (audited); not without one; never a non-owner", async () => {
+  const f = await inReview();
+  const snap = (await reviewSnapshot(f.ctx, f.id))!;
+  f.setNow("2026-11-03T02:00:00Z"); // Monday night, before Tue 12:00 ET
+  await assert.rejects(approveResults(f.ctx, f.id, OWNER, { snapshotId: snap._id }), /approval opens/);
+  await assert.rejects(approveResults(f.ctx, f.id, OWNER, { snapshotId: snap._id, skipReviewWindowReason: " " }), /approval opens/);
+  await assert.rejects(approveResults(f.ctx, f.id, "someone-else", { snapshotId: snap._id, skipReviewWindowReason: "review finished" }), /only the owner/);
+  await assert.rejects(approveResults(f.ctx, f.id, OWNER, { snapshotId: "stale", skipReviewWindowReason: "review finished" }), /changed since/);
+  const res = await approveResults(f.ctx, f.id, OWNER, { snapshotId: snap._id, note: "Review finished", skipReviewWindowReason: "Review finished" });
+  assert.equal((await f.config.store.competitions.findOne({ _id: f.id }))!.status, "approved");
+  const early = await f.config.store.audit.findOne({ action: "competition.approve.early", target: f.id });
+  assert.ok(early, "early approval is audited");
+  assert.equal(early!.reason, "Review finished");
+  assert.equal(res.standings.find((s) => s.competitorId === ANN.id)!.prizePosition, 1);
+});
+
 test("approved results are immutable: a second approval is refused and the record is unchanged", async () => {
   const f = await inReview();
   f.setNow(TUE_NOON);

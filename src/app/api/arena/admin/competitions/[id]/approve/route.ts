@@ -14,7 +14,8 @@ export async function POST(req: Request, p: P) {
     const { id } = await p.params;
     const b = await body(req);
     const note = typeof b.note === "string" ? b.note : null;
-    const doc = await approveResults(ctx.lifecycle, id, session.userId, { snapshotId: str(b.snapshotId, "snapshotId"), note });
+    const skipReviewWindowReason = typeof b.skipReviewWindowReason === "string" ? b.skipReviewWindowReason : null;
+    const doc = await approveResults(ctx.lifecycle, id, session.userId, { snapshotId: str(b.snapshotId, "snapshotId"), note, skipReviewWindowReason });
     return { ok: true, approvedAt: doc.approvedAt, contentHash: doc.contentHash };
   });
 }

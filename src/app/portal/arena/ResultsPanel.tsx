@@ -246,6 +246,14 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
     if (note === null) return;
     await api(`/api/arena/admin/competitions/${id}/approve`, { method: "POST", body: { snapshotId: d.snapshot._id, note } });
   });
+  // Owner: approve before the review window ends (reason required, audited; every other check still applies).
+  const approveNow = () => run(async () => {
+    if (!d?.snapshot) throw new Error("Nothing to approve");
+    const reason = window.prompt(`Approve NOW, before the waiting time ends (${when(d.window.approvalOpensAt)})?\n\nThe winners become final and cannot be changed.\nReason (required, kept in the audit log):`, "Review finished");
+    if (reason === null) return;
+    if (reason.trim().length < 3) throw new Error("A reason is required to approve early.");
+    await api(`/api/arena/admin/competitions/${id}/approve`, { method: "POST", body: { snapshotId: d.snapshot._id, note: reason, skipReviewWindowReason: reason } });
+  });
 
   if (!d) return <div className="portal-card">{error ? <span className="text-danger">{error}</span> : "Loading results…"}</div>;
   const st = d.competition.status;
@@ -324,9 +332,12 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
           {canEdit && st === "approved" && <button className="portal-btn" disabled={busy} onClick={() => act("late_check")} title="Re-read the CRM and log any change since approval. The approved result never changes.">Check CRM for late corrections</button>}
           {canEdit && d.isOwner && st === "in_review" && beta &&
             <button className="portal-btn" disabled title="A LIVE BETA test week can never be approved as official" data-testid="arena-approve-beta-disabled">Approve winners (not available in LIVE BETA)</button>}
-          {canEdit && d.isOwner && st === "in_review" && !beta &&
-            <button className="portal-btn portal-btn-primary" disabled={busy || !d.approvalOpen || d.blockers.length > 0} onClick={approve}
-              title={!d.approvalOpen ? "Approval opens after the review window" : d.blockers.join("; ")}>Approve winners</button>}
+          {canEdit && d.isOwner && st === "in_review" && !beta && d.approvalOpen &&
+            <button className="portal-btn portal-btn-primary" disabled={busy || d.blockers.length > 0} onClick={approve}
+              title={d.blockers.join("; ")}>Approve winners</button>}
+          {canEdit && d.isOwner && st === "in_review" && !beta && !d.approvalOpen &&
+            <button className="portal-btn portal-btn-primary" disabled={busy || d.blockers.length > 0} onClick={approveNow} data-testid="arena-approve-now"
+              title={d.blockers.length ? d.blockers.join("; ") : `The waiting time ends ${when(d.window.approvalOpensAt)}; approve now with a reason`}>Approve winners now</button>}
           {d.approved && !beta && <button className="portal-btn" onClick={() => setPrizes((x) => !x)} data-testid="arena-prize-credits-btn" title="Post the approved prizes to the CRM Balance Reports (owner)">Prizes → Balance Reports</button>}
           {rows.length > 0 && <button className="portal-btn" onClick={makeMessage} data-testid="arena-group-message-btn" title="Hebrew summary for the technicians' WhatsApp group">Group message (Hebrew)</button>}
           {rows.length > 0 && <a className="portal-btn" href={`/api/arena/admin/competitions/${id}/export`} data-testid="arena-export">Export to Excel</a>}
