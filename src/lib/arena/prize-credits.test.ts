@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cloneRules, SEED_BALANCED_PERFORMANCE_P3, validateRules } from "./config";
-import { creditDocs, nyDate, planPrizeCredits, prizeEffects, type PlanInput, type PrizeCreditDoc } from "./prize-credits";
+import { creditDocs, nyDate, planPrizeCredits, prizeEffects, prizeRowLabels, type PlanInput, type PrizeCreditDoc } from "./prize-credits";
 
 const rules = () => cloneRules(SEED_BALANCED_PERFORMANCE_P3);
 const base = (over: Partial<PlanInput> = {}): PlanInput => ({
@@ -20,9 +20,9 @@ const base = (over: Partial<PlanInput> = {}): PlanInput => ({
   ...over,
 });
 
-test("plan: 50% default charged to the location manager; every prize incl. Most Improved; dated the approval day (New York)", () => {
+test("plan: 50% default charged to the location manager; every prize incl. Most Improved; dated the competition week's Sunday", () => {
   const p = planPrizeCredits(base({ techChoice: { u_ben: "Ben" }, companyPaysFull: ["u_mi"] }));
-  assert.equal(p.creditDate, "2026-12-01");
+  assert.equal(p.creditDate, "2026-11-29");
   assert.equal(p.lmShareBp, 5000);
   const adar = p.lines.find((l) => l.competitorId === "u_adar")!;
   assert.deepEqual([adar.crmTech, adar.location, adar.areaManagerName, adar.amountCents, adar.lmChargeCents, adar.problems.length], ["Adar", "Chicago", "Or Hemo", 55000, 27500, 0]);
@@ -74,16 +74,18 @@ test("posting is idempotent; a voided credit can be re-posted under a new id", (
 test("report effects: tech report −prize (company owes tech); location report +manager share; only that tech, only in range, voided ignored", () => {
   const plan = planPrizeCredits(base({ techChoice: { u_ben: "Ben" }, companyPaysFull: ["u_mi"] }));
   const docs = creditDocs(plan, { competitionId: "arena_2026-11-23", weekStart: "2026-11-23", resultContentHash: "h", postedBy: "o", postedAt: "t" }, []);
-  const e = prizeEffects(docs, "Adar", "2026-11-30", "2026-12-06");
+  const e = prizeEffects(docs, "Adar", "2026-11-23", "2026-11-29");
   assert.equal(e.tech.total, -550);
   assert.equal(e.location.total, 275);
   assert.match(e.tech.lines[0].label, /1st place · week of 2026-11-23 · company owes Adar S\. \$550\.00/);
   assert.match(e.location.lines[0].label, /Or Hemo pays 50% of Adar S\.'s \$550\.00/);
-  assert.deepEqual(prizeEffects(docs, "Adar", "2026-11-23", "2026-11-29").tech.lines, []); // competition week: not there
-  assert.deepEqual(prizeEffects(docs, "Ben", "2026-11-30T00:00:00", "2026-12-06T23:59:59").tech.total, -400);
-  assert.equal(prizeEffects(docs, "Mia", "2026-11-30", "2026-12-06").location.lines.length, 0); // company paid all
+  assert.deepEqual(prizeEffects(docs, "Adar", "2026-11-30", "2026-12-06").tech.lines, []); // the following week: not there
+  assert.deepEqual(prizeEffects(docs, "Ben", "2026-11-29T00:00:00", "2026-11-29T23:59:59").tech.total, -400);
+  assert.equal(prizeEffects(docs, "Mia", "2026-11-23", "2026-11-29").location.lines.length, 0); // company paid all
   const v = docs.map((d) => ({ ...d, voided: { by: "o", at: "t", reason: "x" } }));
   assert.deepEqual(prizeEffects(v, "Adar", null, null), { tech: { lines: [], total: 0 }, location: { lines: [], total: 0 } });
+  assert.deepEqual(prizeRowLabels(e.tech.lines[0].label), ["🏆 Arena 1st place", "Prize · week 11/23"]);
+  assert.deepEqual(prizeRowLabels(e.location.lines[0].label), ["🏆 Arena 1st place", "Manager 50% share"]);
   // No credits at all → zero effect (every existing report number unchanged).
   assert.deepEqual(prizeEffects([], "Adar", null, null), { tech: { lines: [], total: 0 }, location: { lines: [], total: 0 } });
 });

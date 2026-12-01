@@ -68,7 +68,7 @@ export default function PrizeCreditsPanel({ id, onDone }: { id: string; onDone: 
       {d && (
         <>
           <div className="muted small">
-            Dated <b>{d.plan.creditDate}</b> (the approval day), so they appear in that week&apos;s reports.
+            Dated <b>{d.plan.creditDate}</b>, the last day of the competition week, so each prize is a line in that week&apos;s Balance Report.
             Technician: the company owes the full prize (Tech mode). Location manager: charged {d.plan.lmShareBp / 100}% of each prize (Location mode of the same technician&apos;s report).
             The ledger &quot;Add CRM Balance Report&quot; includes them.
           </div>
@@ -113,6 +113,18 @@ export default function PrizeCreditsPanel({ id, onDone }: { id: string; onDone: 
                 Post {pending.length} prize(s) to the Balance Reports
               </button>
               {blocked.length > 0 && <span className="small text-danger">Resolve the red items first.</span>}
+            </div>
+          )}
+          {d.isOwner && d.credits.some((c) => !c.voided && c.creditDate !== d.plan.creditDate) && (
+            <div className="portal-alert portal-alert-warn" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span>Some prizes were posted on another date. Move them to <b>{d.plan.creditDate}</b> (void and post again, audited).</span>
+              <button className="portal-btn portal-btn-primary" disabled={busy} data-testid="arena-prize-redate" onClick={async () => {
+                if (!window.confirm(`Move the posted prizes to ${d.plan.creditDate}? Each is voided and posted again on that date.`)) return;
+                setBusy(true);
+                try { const r = await api<{ moved: number }>(`/api/arena/admin/competitions/${id}/prize-credits`, { method: "POST", body: { action: "redate" } }); setMsg(`Moved ${r.moved} prize(s) to ${d.plan.creditDate}.`); await load(); onDone(); }
+                catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+                finally { setBusy(false); }
+              }}>Move to the competition week</button>
             </div>
           )}
           {!d.isOwner && <div className="muted small">Only the owner can post prizes.</div>}

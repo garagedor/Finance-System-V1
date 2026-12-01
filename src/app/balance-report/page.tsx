@@ -12,6 +12,7 @@ import { LoadingOverlay } from '@/components/LoadingOverlay';
 import EmptyState from '@/components/EmptyState';
 import MultiTechReports from './MultiTechReports';
 import { SummaryStrip, AlertCard } from '@/components/ui';
+import { prizeRowLabels } from '@/lib/arena/prize-labels';
 import { useClickOutside } from '@/hooks/useClickOutside';
 import { FiBriefcase, FiTrendingUp, FiCheckCircle, FiPercent, FiChevronDown, FiDownload, FiEye, FiX } from 'react-icons/fi';
 import dynamic from 'next/dynamic';
@@ -629,6 +630,29 @@ export default function BalanceReportPage() {
     [closedRows]
   );
 
+  /* 317 LIVE ARENA prizes as their own lines (owner 2026-12-01): a row in the jobs
+     table (no job amounts, the prize in the Balance columns), included in the
+     Balance totals and Quick Totals. Job counts, profit and payouts are unchanged. */
+  const prizeRows = useMemo<BalanceRow[]>(
+    () => arenaPrizes.lines.map((l) => ({
+      id: `arena-prize-${l.creditId}`, date: l.date, address: prizeRowLabels(l.label)[0], tech: '', location: '', status: 'Arena prize',
+      paidSum: 0, techParts: 0, companyParts: 0, lmParts: 0, lmCash: 0, lmCheck: 0, paymentFee: 0, lmCheckFee: 0,
+      totalProfit: 0, shareAmount: 0, techPaidCash: 0, totalPaidCard: 0, totalPaidCompanyCheck: 0, totalPaidFinance: 0,
+      totalPaidCompanyCash: 0, tipsGross: 0, tipsFee: 0, tipsTotal: 0,
+      balance: l.balanceEffect, balanceWithTips: l.balanceEffect, lmOwesCompany: 0, companyOwesLm: 0,
+      approvals: [], paymentMethod: prizeRowLabels(l.label)[1],
+    })),
+    [arenaPrizes],
+  );
+  const tableRows = useMemo(
+    () => [...closedRows, ...prizeRows].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
+    [closedRows, prizeRows],
+  );
+  const reportTotals = useMemo(
+    () => ({ ...closedTotals, balance: closedTotals.balance + arenaPrizes.total, balanceWithTips: closedTotals.balanceWithTips + arenaPrizes.total }),
+    [closedTotals, arenaPrizes],
+  );
+
   /* Design 360 S3 — exceptions surfaced above the detail. Counts only; it
      reads `closedRows`, which is already computed, and changes nothing. */
   const lossMakingJobs = useMemo(
@@ -882,7 +906,7 @@ export default function BalanceReportPage() {
               type="button"
               className="bp-pdf-btn"
               onClick={handlePreviewPdf}
-              disabled={loading || pdfLoading || (!isMulti && closedRows.length === 0) || !appliedTech}
+              disabled={loading || pdfLoading || (!isMulti && tableRows.length === 0) || !appliedTech}
               title="Preview the official PDF in a modal before downloading"
               style={{ background: 'var(--ds-surface-2)', color: 'var(--ds-ink-2)', borderColor: 'var(--ds-line-strong)' }}
             >
@@ -893,7 +917,7 @@ export default function BalanceReportPage() {
               type="button"
               className="bp-pdf-btn"
               onClick={handleDownloadPdf}
-              disabled={loading || pdfLoading || (!isMulti && closedRows.length === 0) || !appliedTech}
+              disabled={loading || pdfLoading || (!isMulti && tableRows.length === 0) || !appliedTech}
               title="Download the official PDF report (rendered server-side; includes every row and column)"
             >
               <FiDownload size={14} />
@@ -913,18 +937,17 @@ export default function BalanceReportPage() {
             no new calculation, no change to how any number is derived. What
             changed is only WHERE the balance appears: it used to sit inside
             the snapshot list beside the pie chart, below the KPI strip. */}
-        {!isMulti && closedRows.length > 0 && (
+        {!isMulti && tableRows.length > 0 && (
           <section className="bp-position no-print">
             <SummaryStrip
               items={[
                 {
                   label: mode === 'tech' ? 'Balance owed to technician' : 'Balance for this location',
-                  value: formatCurrency(closedTotals.balanceWithTips),
-                  tone: closedTotals.balanceWithTips > 0 ? 'pos'
-                      : closedTotals.balanceWithTips < 0 ? 'neg' : 'muted',
-                  sub: closedTotals.tipsTotal
-                    ? `includes ${formatCurrency(closedTotals.tipsTotal)} net tips`
-                    : 'balance excluding tips',
+                  value: formatCurrency(reportTotals.balanceWithTips),
+                  tone: reportTotals.balanceWithTips > 0 ? 'pos'
+                      : reportTotals.balanceWithTips < 0 ? 'neg' : 'muted',
+                  sub: [closedTotals.tipsTotal ? `includes ${formatCurrency(closedTotals.tipsTotal)} net tips` : 'balance excluding tips',
+                        arenaPrizes.lines.length ? `incl. Arena prize ${formatCurrency(arenaPrizes.total)}` : ''].filter(Boolean).join(' · '),
                 },
                 { label: 'Closed jobs', value: String(closedRows.length) },
                 { label: 'Collected', value: formatCurrency(closedTotals.paidSum) },
@@ -947,33 +970,11 @@ export default function BalanceReportPage() {
           </section>
         )}
 
-        {/* ── 317 LIVE ARENA prizes (posted by the owner after approving a week) ──
-            Separate lines, never mixed into the job rows or the job totals above.
-            Same sign as the balance: negative = the company owes the subject. */}
-        {!isMulti && (arenaPrizes.lines.length > 0 || !arenaPrizes.available) && (
+        {/* 317 LIVE ARENA prizes are lines in the table below; warn if they could not be loaded. */}
+        {!isMulti && !arenaPrizes.available && (
           <section className="bp-position" data-testid="arena-prize-lines" style={{ marginTop: 8 }}>
-            {!arenaPrizes.available ? (
-              <AlertCard tone="warn" title="317 LIVE ARENA prizes could not be loaded"
-                description="Prize lines for this period may be missing. Reload in a minute before settling this report." />
-            ) : (
-              <div className="portal-card" style={{ padding: 12 }}>
-                <b>317 LIVE ARENA prizes</b>
-                <table className="portal-table" style={{ marginTop: 6 }}>
-                  <tbody>
-                    {arenaPrizes.lines.map((l) => (
-                      <tr key={l.creditId}><td style={{ whiteSpace: 'nowrap', padding: '4px 16px 4px 0' }}>{formatDisplayDate(l.date)}</td><td style={{ padding: '4px 16px 4px 0' }}>{l.label}</td>
-                        <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, padding: '4px 0' }}>{formatCurrency(l.balanceEffect)}</td></tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="totals-row"><td colSpan={2} style={{ paddingTop: 8 }}>Balance from jobs</td><td style={{ textAlign: 'right', paddingTop: 8 }}>{formatCurrency(closedTotals.balance)}</td></tr>
-                    <tr className="totals-row"><td colSpan={2}>Arena prizes</td><td style={{ textAlign: 'right' }}>{formatCurrency(arenaPrizes.total)}</td></tr>
-                    <tr className="totals-row"><td colSpan={2}><b>Balance incl. Arena prizes</b> <span className="muted small">(positive = owes the company, negative = the company owes)</span></td>
-                      <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(closedTotals.balance + arenaPrizes.total)}</td></tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
+            <AlertCard tone="warn" title="317 LIVE ARENA prizes could not be loaded"
+              description="Prize lines for this period may be missing. Reload in a minute before settling this report." />
           </section>
         )}
 
@@ -1169,7 +1170,7 @@ export default function BalanceReportPage() {
                 <h3>Quick Totals</h3>
               </div>
             </div>
-            {closedRows.length ? (
+            {tableRows.length ? (
               <ul className="bp-snapshot-list">
                 <li>
                   <span className="bp-snap-label">Total Paid</span>
@@ -1188,13 +1189,19 @@ export default function BalanceReportPage() {
                   <span className="bp-snap-value">{formatCurrency(closedTotals.techPaidCash)}</span>
                 </li>
                 <li className="bp-snap-divider" />
+                {arenaPrizes.lines.length > 0 && (
+                  <li data-testid="arena-prize-quick-total">
+                    <span className="bp-snap-label">🏆 Arena prize{arenaPrizes.lines.length > 1 ? 's' : ''}</span>
+                    <span className="bp-snap-value">{formatCurrency(arenaPrizes.total)}</span>
+                  </li>
+                )}
                 {/* Simplified settlement (locked 2026-06-07): just Balance
                     and Balance + Tips. Directional rows (LM Owes / Co. Owes)
                     were dropped to make the report easier to read. */}
                 <li>
                   <span className="bp-snap-label bp-snap-strong">Balance</span>
                   <span className="bp-snap-value bp-snap-strong">
-                    {formatCurrency(closedTotals.balance)}
+                    {formatCurrency(reportTotals.balance)}
                   </span>
                 </li>
                 {/* Tips line — informational. In Location mode, tips do not
@@ -1214,7 +1221,7 @@ export default function BalanceReportPage() {
                     className="bp-snap-value bp-snap-strong"
                     title={`Includes Net Tips of ${formatCurrency(closedTotals.tipsTotal)} owed to the technician`}
                   >
-                    {formatCurrency(closedTotals.balanceWithTips)}
+                    {formatCurrency(reportTotals.balanceWithTips)}
                   </span>
                 </li>
               </ul>
@@ -1334,12 +1341,14 @@ export default function BalanceReportPage() {
                 </tr>
               </thead>
               <tbody>
-                {closedRows.map((job) => (
-                  <tr key={job.id}>
+                {tableRows.map((job) => (
+                  <tr key={job.id} className={job.status === 'Arena prize' ? 'bp-arena-prize-row' : undefined}
+                    data-testid={job.status === 'Arena prize' ? 'arena-prize-row' : undefined}
+                    style={job.status === 'Arena prize' ? { background: 'rgba(255, 196, 0, 0.10)', fontWeight: 600 } : undefined}>
                     {visibleCols.map((c) => c.renderBody(job))}
                   </tr>
                 ))}
-                {!closedRows.length && !loading && (
+                {!tableRows.length && !loading && (
                   <tr className="empty-row">
                     <td colSpan={Math.max(1, totalVisibleCount)}>
                       <EmptyState
@@ -1351,14 +1360,14 @@ export default function BalanceReportPage() {
                   </tr>
                 )}
               </tbody>
-              {closedRows.length > 0 && totalVisibleCount > 0 && (
+              {tableRows.length > 0 && totalVisibleCount > 0 && (
                 <tfoot>
                   <tr className="totals-row">
                     {visibleByGroup[0].visibleCount > 0 && (
                       <td className="totals-cell" colSpan={visibleByGroup[0].visibleCount}>Totals</td>
                     )}
                     {visibleCols.slice(visibleByGroup[0].visibleCount).map((c) => (
-                      c.renderTotal ? c.renderTotal(closedTotals) : <td key={c.key} />
+                      c.renderTotal ? c.renderTotal(reportTotals) : <td key={c.key} />
                     ))}
                   </tr>
                 </tfoot>

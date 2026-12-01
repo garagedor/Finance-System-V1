@@ -4,6 +4,7 @@
 // one after another, plus a combined total. Each section reads the SAME
 // /api/balance-report the single-tech view uses, so every number matches it.
 
+import { prizeRowLabels } from '@/lib/arena/prize-labels';
 import { useEffect, useState } from 'react';
 import { formatCurrency, formatDisplayDate } from '../utils/jobUtils';
 import { LoadingOverlay } from '@/components/LoadingOverlay';
@@ -34,10 +35,10 @@ type TechReport = {
   appliedPct: number;
   rows: Row[];
   /** 317 LIVE ARENA prize lines in the range (separate from the job rows). */
-  prizes: { available: boolean; total: number; count: number };
+  prizes: { available: boolean; total: number; count: number; lines: { creditId: string; date: string; label: string; balanceEffect: number }[] };
   error?: string;
 };
-const NO_PRIZES = { available: true, total: 0, count: 0 };
+const NO_PRIZES = { available: true, total: 0, count: 0, lines: [] };
 
 type Sums = { paid: number; profit: number; share: number; cash: number; tips: number; balance: number; balanceWithTips: number };
 
@@ -97,9 +98,10 @@ export default function MultiTechReports({
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             const rows = ((data.rows ?? []) as Row[]).filter((r) => (r.status || '') === 'Closed');
-            const ap = data.arenaPrizes as { available?: boolean; total?: number; lines?: unknown[] } | undefined;
+            const ap = data.arenaPrizes as { available?: boolean; total?: number; lines?: TechReport['prizes']['lines'] } | undefined;
+            const lines = Array.isArray(ap?.lines) ? ap!.lines! : [];
             out[i] = { tech, location, appliedPct: Number(data.appliedPct) || 0, rows,
-              prizes: { available: ap?.available !== false, total: Number(ap?.total) || 0, count: Array.isArray(ap?.lines) ? ap!.lines!.length : 0 } };
+              prizes: { available: ap?.available !== false, total: Number(ap?.total) || 0, count: lines.length, lines } };
           } catch (err) {
             out[i] = { tech, location, appliedPct: 0, rows: [], prizes: NO_PRIZES, error: err instanceof Error ? err.message : 'Failed' };
           }
@@ -220,7 +222,7 @@ export default function MultiTechReports({
             </div>
             {r.error ? (
               <p style={{ padding: 12 }}>Could not load this report ({r.error}).</p>
-            ) : r.rows.length === 0 ? (
+            ) : r.rows.length === 0 && r.prizes.lines.length === 0 ? (
               <p style={{ padding: 12 }}>No closed jobs in this range.</p>
             ) : (
               <div style={{ overflowX: 'auto' }}>
@@ -254,6 +256,13 @@ export default function MultiTechReports({
                         <td style={{ fontWeight: j.balance !== 0 ? 600 : undefined }}>{formatCurrency(j.balance)}</td>
                       </tr>
                     ))}
+                    {r.prizes.lines.map((l) => (
+                      <tr key={l.creditId} style={{ background: 'rgba(255, 196, 0, 0.10)', fontWeight: 600 }} data-testid="arena-prize-row">
+                        <td>{formatDisplayDate(l.date)}</td>
+                        <td colSpan={8} title={l.label}>{prizeRowLabels(l.label)[0]} · {prizeRowLabels(l.label)[1]}</td>
+                        <td>{formatCurrency(l.balanceEffect)}</td>
+                      </tr>
+                    ))}
                   </tbody>
                   <tfoot>
                     <tr>
@@ -263,7 +272,7 @@ export default function MultiTechReports({
                       <td>{formatCurrency(s.profit)}</td>
                       <td>{formatCurrency(s.share)}</td>
                       <td>{formatCurrency(s.cash)}</td>
-                      <td>{formatCurrency(s.balance)}</td>
+                      <td>{formatCurrency(s.balance + r.prizes.total)}</td>
                     </tr>
                   </tfoot>
                 </table>

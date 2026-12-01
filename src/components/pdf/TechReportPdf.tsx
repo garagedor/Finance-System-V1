@@ -173,10 +173,10 @@ export function TechReportPages({ data }: { data: PdfReportData }) {
                                 { label: 'Tech Payout',    value: totals.shareAmount },
                                 { label: 'Cash Collected', value: totals.techPaidCash },
                                 'divider',
+                                ...arenaPrizeSnapshotEntries(arenaPrizes),
                                 { label: 'Balance',        value: totals.balance,         weight: 'strong', tone: 'auto' },
                                 { label: 'Tips',           value: totals.tipsTotal,       sub: true },
                                 { label: 'Balance + Tips', value: totals.balanceWithTips, weight: 'strong', tone: 'auto' },
-                                ...arenaPrizeSnapshotEntries(arenaPrizes, totals.balance),
                             ]}
                         />
                     </MidRow>

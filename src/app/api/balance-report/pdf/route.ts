@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { arenaPrizeSection } from '@/lib/arena-prize-report';
+import { prizeRowLabels } from '@/lib/arena/prize-labels';
 import { MongoClient } from "mongodb";
 import { getMongoClient } from "@/lib/mongo";
 import { Document, renderToBuffer } from '@react-pdf/renderer';
@@ -287,6 +288,18 @@ async function buildReportData(
 
     const logoSrc = await loadLogoDataUrl();
 
+    // 317 LIVE ARENA prizes as their own lines (owner 2026-12-01): rows in the table with
+    // no job amounts and the prize in the Balance columns; the Balance totals include them.
+    const arenaPrizes = await arenaPrizeSection(techFilter, startDate, endDate, mode === 'location' ? 'location' : 'tech');
+    const prizeRows: PdfRow[] = arenaPrizes.lines.map((l) => ({
+        id: `arena-prize-${l.creditId}`, date: l.date, address: prizeRowLabels(l.label)[0].replace('🏆 ', ''), tech: '', location: '', status: 'Arena prize', paymentMethod: prizeRowLabels(l.label)[1],
+        paidSum: 0, techParts: 0, companyParts: 0, lmParts: 0, lmCash: 0, lmCheck: 0, paymentFee: 0, lmCheckFee: 0,
+        totalProfit: 0, shareAmount: 0, techPaidCash: 0, tipsGross: 0, tipsFee: 0, tipsTotal: 0,
+        balance: l.balanceEffect, balanceWithTips: l.balanceEffect, approvals: [],
+    }));
+    const allRows = [...rows, ...prizeRows].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const allTotals: PdfTotals = { ...totals, balance: totals.balance + arenaPrizes.total, balanceWithTips: totals.balanceWithTips + arenaPrizes.total };
+
     const reportData: PdfReportData = {
         mode,
         subject,
@@ -295,11 +308,11 @@ async function buildReportData(
         startDate,
         endDate,
         appliedPct: toNumber(appliedPct),
-        rows,
-        totals,
+        rows: allRows,
+        totals: allTotals,
         stats,
         generatedAt: new Date().toISOString(),
-        arenaPrizes: await arenaPrizeSection(techFilter, startDate, endDate, mode === 'location' ? 'location' : 'tech'),
+        arenaPrizes,
         logoSrc,
     };
     return reportData;

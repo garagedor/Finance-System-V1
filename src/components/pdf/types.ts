@@ -87,14 +87,11 @@ export type PdfReportData = {
 };
 
 type SnapshotLike = { label: string; value: number; weight?: 'normal' | 'strong'; tone?: 'pos' | 'neg' | 'auto'; sub?: boolean; badge?: string } | 'divider';
-/** Extra "Quick Totals" entries for Arena prizes; none when there are no prizes (PDF unchanged). */
-export function arenaPrizeSnapshotEntries(p: PdfReportData['arenaPrizes'], jobBalance: number): SnapshotLike[] {
+/** "Quick Totals" entry for Arena prizes, shown just before Balance (the Balance totals already
+ *  include the prize rows). None when there are no prizes, so the PDF is unchanged. */
+export function arenaPrizeSnapshotEntries(p: PdfReportData['arenaPrizes']): SnapshotLike[] {
     if (!p) return [];
-    if (!p.available) return ['divider', { label: 'Arena prizes: NOT LOADED, regenerate', value: 0, badge: 'CHECK' }];
+    if (!p.available) return [{ label: 'Arena prizes: NOT LOADED, regenerate', value: 0, badge: 'CHECK' }];
     if (p.lines.length === 0) return [];
-    return [
-        'divider',
-        ...p.lines.map((l) => ({ label: `Arena prize ${l.date}`, value: l.balanceEffect, sub: true as const })),
-        { label: 'Balance incl. Arena prizes', value: jobBalance + p.total, weight: 'strong' as const, tone: 'auto' as const },
-    ];
+    return [{ label: p.lines.length > 1 ? 'Arena prizes' : 'Arena prize', value: p.total }];
 }

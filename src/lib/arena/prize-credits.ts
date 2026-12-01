@@ -8,8 +8,8 @@
  *   - Location mode report of the same technician (the location manager's side):
  *     the location manager owes the company their share (balance effect +share),
  *     share = the week's rules `prizes.locationManagerShareBp` (default: config.ts).
- * The credit is dated the APPROVAL date (America/New_York), so it lands in the report
- * of the week the owner approved, never in an already-settled competition week.
+ * The credit is dated the LAST DAY (Sunday) of the competition week (owner decision
+ * 2026-12-01), so it lands in that week's report as a line of its own.
  *
  * Credits live in the ARENA database (`arena_prize_credit`), written only here by the
  * Arena's own user; CRM report code READS them. Nothing here writes CRM collections.
@@ -18,6 +18,8 @@
 import type { Db } from "mongodb";
 import type { ArenaRules } from "./types";
 import { locationManagerShareBpOf } from "./config";
+import { addDays } from "./week";
+export { prizeRowLabels } from "./prize-labels";
 
 export const PRIZE_CREDIT_COLLECTION = "arena_prize_credit";
 /** Unit conversions only (not business rules). */
@@ -44,7 +46,7 @@ export interface PrizeCreditDoc {
   amountCents: number;
   lmShareBp: number;
   lmChargeCents: number;
-  /** YYYY-MM-DD (America/New_York) the credit is dated: the approval date. */
+  /** YYYY-MM-DD the credit is dated: the competition week's Sunday. */
   creditDate: string;
   postedBy: string;
   postedAt: string;
@@ -109,7 +111,7 @@ const dollars = (c: number) => `$${toDollars(c).toFixed(2)}`;
 /** Pure: what posting would do, and what blocks it. */
 export function planPrizeCredits(i: PlanInput): { creditDate: string; lmShareBp: number; lines: PlanLine[]; ready: PlanLine[] } {
   const lmShareBp = locationManagerShareBpOf(i.rules);
-  const creditDate = nyDate(i.approvedAt);
+  const creditDate = addDays(i.weekStart, 6); // the competition week's Sunday
   const lines: PlanLine[] = [];
   for (const w of i.winners.filter((x) => x.prizeCents > 0)) {
     const posted = i.existing.find((d) => d.competitorId === w.competitorId && d.competitionId === i.competitionId && !d.voided) ?? null;

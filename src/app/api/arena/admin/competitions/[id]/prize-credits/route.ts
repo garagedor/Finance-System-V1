@@ -74,7 +74,27 @@ export async function POST(req: Request, p: P) {
       await audit("prize_credit.void", `${PRIZE_CREDIT_COLLECTION}:${creditId}`, reason, { voided: true });
       return { voided: creditId };
     }
-    if (b.action !== "post") throw new BadRequest("action must be post or void");
+    if (b.action === "redate") {
+      // Owner 2026-12-01: move credits posted under the old dating rule to the competition week's Sunday:
+      // void each (audited, with this reason) and post it again with the current rule.
+      const x0 = await context(ctx, id);
+      const target = plan(x0).creditDate;
+      const stale = x0.existing.filter((d) => !d.voided && d.creditDate !== target);
+      for (const d of stale) {
+        await voidPrizeCredit(ctx.arenaDb, d._id, session.userId, `Moved to the competition week (${target})`, now);
+        await audit("prize_credit.void", `${PRIZE_CREDIT_COLLECTION}:${d._id}`, `Moved to the competition week (${target})`, { voided: true });
+      }
+      const x1 = await context(ctx, id);
+      const choice = Object.fromEntries(stale.map((d) => [d.competitorId, d.crmTech]));
+      const paysFull = stale.filter((d) => !d.areaManagerName).map((d) => d.competitorId);
+      const pl1 = plan(x1, choice, paysFull);
+      const docs1 = creditDocs(pl1, { competitionId: id, weekStart: x1.c.weekStart, resultContentHash: x1.result.contentHash, postedBy: session.userId, postedAt: now }, x1.existing);
+      const out1 = await insertPrizeCredits(ctx.arenaDb, docs1);
+      for (const d of docs1.filter((d) => out1.inserted.includes(d._id)))
+        await audit("prize_credit.post", `${PRIZE_CREDIT_COLLECTION}:${d._id}`, `Moved to the competition week (${target})`, { crmTech: d.crmTech, amountCents: d.amountCents, areaManagerName: d.areaManagerName, lmChargeCents: d.lmChargeCents, creditDate: d.creditDate });
+      return { moved: stale.length, inserted: out1.inserted, creditDate: target };
+    }
+    if (b.action !== "post") throw new BadRequest("action must be post, void or redate");
     const techChoice = b.techChoice && typeof b.techChoice === "object" ? (b.techChoice as Record<string, string>) : undefined;
     const companyPaysFull = Array.isArray(b.companyPaysFull) ? (b.companyPaysFull as unknown[]).map(String) : undefined;
     const x = await context(ctx, id);

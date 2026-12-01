@@ -168,10 +168,10 @@ export function LocationReportPages({ data }: { data: PdfReportData }) {
                                 { label: 'LM Check',       value: totals.lmCheck,       sub: true },
                                 { label: 'Tech Cash',      value: totals.techPaidCash,  sub: true },
                                 'divider',
+                                ...arenaPrizeSnapshotEntries(arenaPrizes),
                                 { label: 'Balance',        value: totals.balance,         weight: 'strong', tone: 'auto' },
                                 { label: 'Tips',           value: totals.tipsTotal,       sub: true, badge: 'INFO' },
                                 { label: 'Balance + Tips', value: totals.balanceWithTips, weight: 'strong', tone: 'auto', badge: 'INFO' },
-                                ...arenaPrizeSnapshotEntries(arenaPrizes, totals.balance),
                             ]}
                         />
                     </MidRow>
