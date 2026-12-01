@@ -104,7 +104,8 @@ export function leaderboardRows(
         gatesMet: { jobs: s.gates.jobs, avgTicket: s.gates.avgTicket, closingRate: s.gates.closingRate },
         closingRateBp: show ? bp(s.closingRate) : null,
         avgTicketCents: show ? cents(s.avgTicket) : null,
-        qualifyingJobs: show ? s.qualifyingJobs : null,
+        // Owner 2026-12-01: nobody's job count on the board (own count stays in /me only).
+        qualifyingJobs: null,
         prizeCents: pe ? shownPrize(s, rules, phase) : 0,
         isMe: s.competitorId === me,
       };

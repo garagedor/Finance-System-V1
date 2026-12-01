@@ -31,7 +31,7 @@ test("closes needed matches the closing-rate definition (closed ÷ assigned)", (
 });
 
 test("near miss: only small gaps, exact wording", () => {
-  assert.deepEqual(nearMiss(row({ displayName: "A", rank: 1, qualifyingJobs: 16, assignedJobs: 16, closedJobs: 9 }), T)?.map((m) => m.text), ["עוד 2 עבודות (16/18)"]);
+  assert.equal(nearMiss(row({ displayName: "A", rank: 1, qualifyingJobs: 16, assignedJobs: 16, closedJobs: 9 }), T), null); // short on jobs: never listed
   assert.equal(nearMiss(row({ displayName: "B", rank: 1, qualifyingJobs: 10, assignedJobs: 10 }), T), null); // 8 short
   assert.deepEqual(nearMiss(row({ displayName: "C", rank: 1, closedJobs: 7, closingRate: 0.35 }), T)?.map((m) => m.text), ["עוד 2 סגירות לאחוז סגירה של 40%"]);
   assert.deepEqual(nearMiss(row({ displayName: "D", rank: 1, avgTicket: 372 }), T)?.map((m) => m.text), ["ממוצע $372 — חסרים $28 למינימום של $400"]);
@@ -58,7 +58,9 @@ test("live message: top 3 with potential prizes, Most Improved, near-qualifiers;
   assert.match(m, /🥇 Jordan B\. — ציון 133\.34 — פרס אפשרי \$550/);
   assert.match(m, /🥉 Sofia R\. — ציון 104\.00 — פרס אפשרי \$300/);
   assert.match(m, /המשתפר ביותר כרגע:\* Ethan C\. \(\+56\.3 נקודות\) — פרס אפשרי \$250/);
-  assert.match(m, /Liam F\. — עוד 2 עבודות \(16\/18\)/);
+  assert.doesNotMatch(m, /Liam F\./); // short on jobs: not listed
+  assert.doesNotMatch(m, /עבודות|עבודה/); // no job counts or job mentions anywhere
+  assert.match(m, /📌 תנאי זכאות: ממוצע \$400 · 40% סגירה/);
   assert.doesNotMatch(m, /Ryan H\./);
   assert.doesNotMatch(m, /Tyler B\./);
   assert.match(m, /אין זכייה סופית עד סוף השבוע ואישור ההנהלה/);

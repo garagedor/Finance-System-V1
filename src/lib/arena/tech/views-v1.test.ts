@@ -123,3 +123,11 @@ test("rankQualifiedFirst: rules view says so; a non-qualified technician below a
   assert.ok(!view.nextSteps.some((x) => x.kind === "rank"));
   assert.ok(view.nextSteps.some((x) => x.kind === "jobs"));
 });
+
+test("leaderboard rows never carry a job count (own row included); the own count stays in /me", () => {
+  const s = standings(V1(), [...person("Ann", 20, 9, 1000), ...person("Bo", 10, 5, 1000)], ["Ann", "Bo"]);
+  const rows = leaderboardRows(s, V1(), "live", "u_Ann", "national", (id) => `r_${id.padEnd(22, "x").slice(0, 22)}`);
+  assert.ok(rows.length === 2 && rows.every((r) => r.qualifyingJobs === null));
+  const me = myStanding(s.find((x) => x.competitorId === "u_Ann")!, s, V1(), "live");
+  assert.equal(me.gates.jobs.actual, 20);
+});

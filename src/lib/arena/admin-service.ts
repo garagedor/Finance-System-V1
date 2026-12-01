@@ -134,7 +134,7 @@ export function buildArenaContexts(
     lookupJobs: (ids: string[]) => lookupJobs(crmDb, ids),
     checkAccounts: check,
     devStack: isDevStack(),
-    notParticipating: () => loadNotParticipating(arenaDb),
+    notParticipating: () => loadNotParticipating(arenaDb, crmDb),
   };
   return partial;
 }
@@ -190,7 +190,7 @@ async function runEngine(ctx: ArenaContexts, rules: ArenaRules, hash: string, we
     loadMappings(ctx.crmDb),
     loadTechnicians(ctx.crmDb),
     reviewDecisions(ctx.review),
-    loadNotParticipating(ctx.arenaDb),
+    loadNotParticipating(ctx.arenaDb, ctx.crmDb),
   ]);
   const jobs = read.jobs;
   // The one place live, monitor, freeze, review re-checks and previews build
@@ -288,7 +288,7 @@ export async function scanForReview(
     loadMappings(ctx.crmDb),
     loadTechnicians(ctx.crmDb),
     reviewDecisions(ctx.review),
-    loadNotParticipating(ctx.arenaDb),
+    loadNotParticipating(ctx.arenaDb, ctx.crmDb),
   ]);
   const weeks = Array.from({ length: n }, (_, i) => addDays(firstWeek, 7 * i));
   const found = detectCases({

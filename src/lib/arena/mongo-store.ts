@@ -10,7 +10,7 @@ import type { ReviewStore } from "./review";
 import type { MappingRecord, TechnicianRecord } from "./identity";
 import type { LifecycleCollections } from "./lifecycle";
 import { RATE_LIMIT_TTL_INDEX } from "./tech/rate-limit";
-import { excludedCompetitorIds, type ParticipationCollection } from "./participation";
+import { competitorsInLocations, excludedCompetitorIds, excludedLocationNames, type ParticipationCollection } from "./participation";
 
 export const ARENA_COLLECTIONS = {
   settings: "arena_settings",
@@ -108,8 +108,17 @@ export const participationCollection = (arenaDb: Db) =>
   arenaDb.collection(ARENA_COLLECTIONS.participation) as never as ParticipationCollection;
 
 /** Competitor ids the owner excluded from the Arena (Arena database; sorted). */
-export function loadNotParticipating(arenaDb: Db): Promise<string[]> {
-  return excludedCompetitorIds(participationCollection(arenaDb));
+/**
+ * Everyone left out of the Arena: people excluded one by one, plus (owner 2026-12-01)
+ * everyone whose location is excluded — resolved from the CRM mapping/technicians when
+ * `crm` is given. Every computation, approval check and technician answer uses this list.
+ */
+export async function loadNotParticipating(arenaDb: Db, crm?: Db): Promise<string[]> {
+  const coll = participationCollection(arenaDb);
+  const [ids, locations] = await Promise.all([excludedCompetitorIds(coll), excludedLocationNames(coll)]);
+  if (!locations.length || !crm) return ids;
+  const [mappings, technicians] = await Promise.all([loadMappings(crm), loadTechnicians(crm)]);
+  return [...new Set([...ids, ...competitorsInLocations(mappings, technicians, locations)])].sort();
 }
 
 /** Read-only: verified people (one TechNameMapping record each). */

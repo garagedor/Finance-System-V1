@@ -474,7 +474,8 @@ interface WeekEffect { competitionId: string; weekStart: string; status: string;
 
 /** Manage Technicians: the owner-controlled Arena participation list. */
 function ManageTechnicians({ who }: { who: (id: string) => string }) {
-  const [data, setData] = useState<{ isOwner: boolean; rows: ParticipationRow[]; excludedCount: number; audit: ParticipationAudit[] } | null>(null);
+  const [data, setData] = useState<{ isOwner: boolean; rows: ParticipationRow[]; excludedCount: number; audit: ParticipationAudit[];
+    locations?: { name: string; people: number; excluded: boolean; decision: { reason: string; by: string; at: string } | null }[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [showUnmapped, setShowUnmapped] = useState(true);
@@ -511,8 +512,43 @@ function ManageTechnicians({ who }: { who: (id: string) => string }) {
     finally { setBusy(false); }
   };
 
+  const setLocation = async (name: string, to: "excluded" | "included") => {
+    const why = window.prompt(`${to === "excluded" ? "EXCLUDE" : "RE-INCLUDE"} the location “${name}”?\n${to === "excluded" ? "Everyone there leaves the Arena (leaderboard, prizes, messages) until you re-include it." : "Everyone there takes part again."}\n\nReason (required):`, "");
+    if (!why || !why.trim()) return;
+    setBusy(true);
+    try {
+      await api("/api/arena/admin/participation", { method: "POST", body: { location: name, status: to, reason: why } });
+      setResult({ name: `Location ${name}`, to, effects: [] });
+      await load();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="manage-technicians">
+      {(data.locations?.length ?? 0) > 0 && (
+        <div className="portal-card" style={{ display: "flex", flexDirection: "column", gap: 6 }} data-testid="manage-locations">
+          <b>Locations</b>
+          <p className="muted small" style={{ margin: 0 }}>Exclude a whole location: everyone there leaves the Arena (leaderboard, prizes, group messages, every Arena page) until you re-include it. CRM jobs and money are never changed.</p>
+          <div style={{ overflowX: "auto" }}>
+            <table className="portal-table">
+              <thead><tr><th>Location</th><th>Technicians</th><th>Status</th><th /></tr></thead>
+              <tbody>
+                {data.locations!.map((l) => (
+                  <tr key={l.name}>
+                    <td>{l.name}</td>
+                    <td>{l.people}</td>
+                    <td>{l.excluded ? <span className="pill pill-unpaid" title={l.decision ? `${l.decision.reason} · ${who(l.decision.by)} · ${when(l.decision.at)}` : undefined}>Excluded</span> : <span className="pill pill-paid">Taking part</span>}
+                      {l.excluded && l.decision && <div className="muted small">“{l.decision.reason}”</div>}</td>
+                    <td>{data.isOwner && <button className={`portal-btn ${l.excluded ? "" : "portal-btn-danger"}`} disabled={busy} onClick={() => setLocation(l.name, l.excluded ? "included" : "excluded")}>{l.excluded ? "Re-include" : "Exclude"}</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!data.isOwner && <div className="muted small">Only the owner can exclude a location.</div>}
+        </div>
+      )}
       <div className="portal-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <p className="small" style={{ margin: 0 }}>
           <b>Who takes part in the Arena.</b> Everyone with a verified Weekly Balance identity takes part unless the owner excludes them here.

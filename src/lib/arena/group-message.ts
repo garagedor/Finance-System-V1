@@ -3,7 +3,7 @@
  * Generated in the Control Center from the standings it already shows; the
  * owner copies it and pastes it into the group (nothing is sent from here).
  *
- * Owner rules (2026-11-30): POSITIVE mentions only — the top 3 prize places,
+ * Owner rules (2026-11-30, 2026-12-01): no job counts anywhere in the message. POSITIVE mentions only — the top 3 prize places,
  * technicians close to qualifying (with exactly what is missing), the Most
  * Improved leader and the time left. Nobody is named at the bottom of the board,
  * account status is never mentioned, and nothing is final before approval.
@@ -110,11 +110,8 @@ export function nearMiss(r: GroupMessageRow, t: GroupMessageInput["thresholds"],
     closingRate: r.closingRate * BP >= t.minClosingRateBp,
   };
   const out: Missing[] = [];
-  if (!gates.jobs) {
-    const n = t.minJobs - r.qualifyingJobs;
-    if (n > near.jobs) return null;
-    out.push({ kind: "jobs", size: n, text: n === 1 ? `עוד עבודה אחת (${r.qualifyingJobs}/${t.minJobs})` : `עוד ${n} עבודות (${r.qualifyingJobs}/${t.minJobs})` });
-  }
+  // Owner 2026-12-01: the message never mentions job counts, so nobody short on jobs is listed.
+  if (!gates.jobs) return null;
   if (!gates.closingRate) {
     const n = closesNeeded(r.closedJobs, r.assignedJobs, t.minClosingRateBp);
     if (n > near.closes) return null;
@@ -174,7 +171,7 @@ export function buildGroupMessage(input: GroupMessageInput): string {
   }
 
   lines.push("");
-  lines.push(`📌 תנאי זכאות: ${t.minJobs} עבודות · ממוצע $${dollarsOf(t.minAvgTicketCents)} · ${pctOf(t.minClosingRateBp)}% סגירה`);
+  lines.push(`📌 תנאי זכאות: ממוצע $${dollarsOf(t.minAvgTicketCents)} · ${pctOf(t.minClosingRateBp)}% סגירה`);
   if (mode === "live") lines.push("המספרים זמניים ומתעדכנים בזמן אמת. אין זכייה סופית עד סוף השבוע ואישור ההנהלה. בהצלחה לכולם! 💪");
   else if (mode === "closed") lines.push("התוצאות זמניות וממתינות לבדיקה ולאישור ההנהלה.");
   else lines.push(beta ? "תודה לכולם על ההשתתפות! 💪" : "התשלום יטופל בנפרד על ידי המשרד. תודה לכולם, נתראה בשבוע הבא! 💪");

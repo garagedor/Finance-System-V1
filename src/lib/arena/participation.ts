@@ -55,10 +55,75 @@ export type ParticipationCollection = StoreCollection<ParticipationDoc>;
 const MAX_REASON = 500;
 const MAX_ID = 200;
 
+/** Location exclusions (owner 2026-12-01) live in the same collection under this id prefix. */
+export const LOCATION_PREFIX = "location:";
+const isLocationDoc = (id: string) => id.startsWith(LOCATION_PREFIX);
+
 /** Ids currently excluded, sorted. Fails loudly: a computation must never silently include an excluded person. */
 export async function excludedCompetitorIds(coll: Pick<ParticipationCollection, "find">): Promise<string[]> {
   const rows = await coll.find({ status: "excluded" }).sort({ _id: 1 }).toArray();
-  return rows.map((r) => r._id);
+  return rows.map((r) => r._id).filter((id) => !isLocationDoc(id));
+}
+
+/** Location names currently excluded (exact CRM Technician.location values), sorted. */
+export async function excludedLocationNames(coll: Pick<ParticipationCollection, "find">): Promise<string[]> {
+  const rows = await coll.find({ status: "excluded" }).sort({ _id: 1 }).toArray();
+  return rows.map((r) => r._id).filter(isLocationDoc).map((id) => id.slice(LOCATION_PREFIX.length));
+}
+
+/**
+ * Pure: the verified people whose location is excluded. A person's location is the
+ * one identity.ts uses: the first (sorted) of their CRM names with a Technician location.
+ */
+export function competitorsInLocations(
+  mappings: { supabaseUserId: string; crmTechNames?: string[] | null }[],
+  technicians: { _id: string; location?: string | null }[],
+  locations: readonly string[],
+): string[] {
+  if (!locations.length) return [];
+  const want = new Set(locations.map((l) => l.trim().toLowerCase()));
+  const loc = new Map(technicians.map((t) => [t._id, (t.location ?? "").trim()]));
+  const out: string[] = [];
+  for (const m of mappings) {
+    if (!m.supabaseUserId) continue;
+    const names = [...(m.crmTechNames ?? [])].sort();
+    const l = names.map((n) => loc.get(n)).find((x) => x) ?? "";
+    if (l && want.has(l.toLowerCase())) out.push(m.supabaseUserId);
+  }
+  return out.sort();
+}
+
+/** Owner only: exclude or re-include a whole location (everyone whose location it is). Idempotent, audited. */
+export async function setLocationParticipation(
+  lc: LifecycleContext,
+  coll: ParticipationCollection,
+  input: { location: string; status: ParticipationStatus; reason: string; by: string; knownLocations: readonly string[] },
+): Promise<{ changed: boolean; doc: ParticipationDoc }> {
+  const ctx = lc.config;
+  const s = await currentSettings(ctx);
+  if (input.by !== s.ownerUserId) throw new ArenaAuthorizationError("only the owner can change who takes part in the Arena");
+  const location = typeof input.location === "string" ? input.location.trim() : "";
+  if (!location || location.length > MAX_ID) throw new ArenaConfigError(["choose a location"]);
+  if (input.status !== "excluded" && input.status !== "included") throw new ArenaConfigError(["status must be excluded or included"]);
+  if (input.status === "excluded" && !input.knownLocations.includes(location)) throw new ArenaConfigError([`no CRM technician has the location "${location}"`]);
+  const reason = checkedReason(input.reason);
+  const id = `${LOCATION_PREFIX}${location}`;
+  const cur = await coll.findOne({ _id: id });
+  const before: ParticipationStatus = cur?.status ?? "included";
+  if (before === input.status) return { changed: false, doc: cur ?? { _id: id, status: "included", reason: "", by: "", at: "", crmNames: [] } };
+  const at = ctx.now().toISOString();
+  const doc: ParticipationDoc = { _id: id, status: input.status, reason, by: input.by, at, crmNames: [] };
+  if (cur) await coll.updateOne({ _id: id }, { $set: { status: doc.status, reason, by: input.by, at } });
+  else await coll.insertOne(doc);
+  await ctx.store.audit.insertOne({
+    _id: ctx.newId("aaud"),
+    action: input.status === "excluded" ? "participation.location.exclude" : "participation.location.include",
+    target: `participation:${id}`, by: input.by, at, reason,
+    before: cur ? { status: cur.status, reason: cur.reason, by: cur.by, at: cur.at } : { status: "included", default: true },
+    after: { status: doc.status, location },
+  });
+  await invalidateLiveSnapshots(lc); // running weeks recompute with the new list
+  return { changed: true, doc };
 }
 
 export async function listParticipation(coll: ParticipationCollection): Promise<ParticipationDoc[]> {

@@ -42,3 +42,17 @@ test("payments: every non-zero payment field, CRM labels, numbers or numeric str
   ]);
   assert.deepEqual(paymentsOf({}), []);
 });
+
+test("location exclusion: everyone whose location (first CRM name with one) is excluded; case-insensitive; nothing when none", async () => {
+  const { competitorsInLocations } = await import("./participation");
+  const mappings = [
+    { supabaseUserId: "u1", crmTechNames: ["Adar"] },
+    { supabaseUserId: "u2", crmTechNames: ["Zed", "Bea"] }, // sorted: Bea (Chicago) first
+    { supabaseUserId: "u3", crmTechNames: ["Cy"] },
+    { supabaseUserId: "", crmTechNames: ["Ghost"] },
+  ];
+  const techs = [{ _id: "Adar", location: "Chicago" }, { _id: "Bea", location: "chicago" }, { _id: "Zed", location: "Ohio" }, { _id: "Cy", location: "Ohio" }, { _id: "Ghost", location: "Chicago" }];
+  assert.deepEqual(competitorsInLocations(mappings, techs, ["Chicago"]), ["u1", "u2"]);
+  assert.deepEqual(competitorsInLocations(mappings, techs, ["Ohio"]), ["u3"]);
+  assert.deepEqual(competitorsInLocations(mappings, techs, []), []);
+});
