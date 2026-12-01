@@ -14,7 +14,7 @@ export default async function ArenaReviewPage() {
       <PageHeader
         kicker="317 Live Arena"
         title="Data review"
-        subtitle="Suspected duplicate jobs, CRM names without a verified person, and missing English display names. Decisions here never change a CRM job or any financial number."
+        subtitle="Jobs that may have been entered twice, and technician names that aren't linked to a person. Your answers decide what the Arena counts; they never change a CRM job or any money."
       />
       {allowed ? (
         <ReviewQueue />
