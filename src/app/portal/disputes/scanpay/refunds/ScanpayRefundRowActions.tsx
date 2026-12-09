@@ -10,9 +10,11 @@ const money = (n: number) => `$${(Math.round(n * 100) / 100).toLocaleString(unde
 const dayOf = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
 
 export default function ScanpayRefundRowActions({
-  id, matchStatus, suggestedJobId, suggestedLabel, originalAmount, paymentDate, chargedAt,
+  id, matchStatus, suggestedJobId, suggestedLabel, originalAmount, paymentDate, chargedAt, split,
   refundAmount = null, refundDate = null, fromPayout = false,
 }: {
+  /** Split job halves — passed to the post dialog for per-half provider ledgers. */
+  split?: { jobId: string; provider: string | null }[];
   id: string;
   matchStatus: string;
   suggestedJobId: string | null;
@@ -107,7 +109,7 @@ export default function ScanpayRefundRowActions({
       <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
         {err && <span className="small" style={{ color: "var(--ds-crit-text)" }}>{err}</span>}
         <span className="muted small" style={{ color: "var(--ds-ok-text)" }}>✔ verified</span>
-        <PostToLedgerDialog endpoint={`/api/portal/scanpay/refunds/${encodeURIComponent(id)}`} />
+        <PostToLedgerDialog endpoint={`/api/portal/scanpay/refunds/${encodeURIComponent(id)}`} split={split} />
         <button className="portal-btn" style={{ padding: "4px 10px", fontSize: 11 }} onClick={() => setOpen(true)}>Edit</button>
         <button className="portal-btn portal-btn-ghost" style={{ padding: "4px 10px", fontSize: 11 }} disabled={busy}
           onClick={() => simple({ action: "unverify" })}>Unverify</button>

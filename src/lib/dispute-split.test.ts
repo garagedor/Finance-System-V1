@@ -96,3 +96,14 @@ test("sumShares adds the halves", () => {
   assert.equal(s.amLedgerCharge, 5.1);
   assert.equal(sumShares([null]), null);
 });
+
+import { halvesForTotal } from "./dispute-split.ts";
+
+test("halvesForTotal: unchanged / re-divided / refused once posted", () => {
+  const split = { confirmedAt: "", confirmedBy: "", halves: buildHalves(100, [rockfordA, rockfordB]) };
+  assert.equal(halvesForTotal(split, 100), split.halves);
+  assert.deepEqual(halvesForTotal(split, 250)!.map((h) => h.amount), [125, 125]);
+  const posted = { ...split, halves: split.halves.map((h, i) => ({ ...h, recordId: i === 0 ? "ref_1" : null })) };
+  assert.equal(halvesForTotal(posted, 250), null);
+  assert.equal(halvesForTotal(posted, 100), posted.halves);
+});

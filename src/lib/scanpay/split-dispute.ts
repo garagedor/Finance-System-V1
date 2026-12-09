@@ -8,8 +8,11 @@ import { mergeSplitCoverage, type DisputeSplit, type SplitHalf } from "@/lib/dis
 import { shareFromSnapshot } from "@/lib/scanpay/share";
 import type { LedgerRecord } from "@/types/finance-ledger";
 import type { DisputeRecord } from "@/types/finance";
+import type { DisputeKind } from "@/lib/dispute-charge";
 
-// Posting a ScanPay dispute that sits on a SPLIT job (lib/dispute-split).
+// Posting a ScanPay dispute OR refund that sits on a SPLIT job
+// (lib/dispute-split). `kind` picks dispute vs refund; everything else is
+// identical.
 //
 // Each half is posted as its own canonical record — its job, its share of the
 // amount — through the same postDisputeCharge every other path uses, so the
@@ -23,11 +26,11 @@ const ALL_PRESENT = { hasProvider: true, hasAreaManager: true, hasTechnician: tr
 export const halfLabel = (h: SplitHalf, i: number) => `half ${i + 1}${h.provider ? ` (${h.provider})` : ""}`;
 
 /** Run the formula on every half (dry run, nothing written). */
-export async function previewHalves(halves: SplitHalf[], actor: string): Promise<SplitHalf[]> {
+export async function previewHalves(halves: SplitHalf[], actor: string, kind: DisputeKind = "dispute"): Promise<SplitHalf[]> {
   const out: SplitHalf[] = [];
   for (const h of halves) {
     const dry = await postDisputeCharge({
-      recordId: h.recordId ?? undefined, type: "dispute", jobId: h.jobId, amount: h.amount, actor, dryRun: true,
+      recordId: h.recordId ?? undefined, type: kind, jobId: h.jobId, amount: h.amount, actor, dryRun: true,
     });
     out.push({ ...h, share: dry.ok ? shareFromSnapshot(dry.snapshot) : null, computeError: dry.ok ? null : dry.error });
   }
@@ -35,10 +38,10 @@ export async function previewHalves(halves: SplitHalf[], actor: string): Promise
 }
 
 /** One merged coverage for the inbox row. */
-export async function splitCoverage(split: DisputeSplit, chargedAt: string | null): Promise<RecordCoverage> {
+export async function splitCoverage(split: DisputeSplit, chargedAt: string | null, kind: DisputeKind = "dispute"): Promise<RecordCoverage> {
   const per = await Promise.all(split.halves.map((h) => coverageForInboxItem({
     postedRecordId: h.recordId,
-    kind: "dispute",
+    kind,
     computedShare: h.share ?? null,
     jobId: h.jobId,
     amount: h.amount,
@@ -47,7 +50,7 @@ export async function splitCoverage(split: DisputeSplit, chargedAt: string | nul
   })));
   return {
     recordId: split.halves[0].recordId,
-    kind: "dispute",
+    kind,
     ...mergeSplitCoverage(per, split.halves.map(halfLabel)),
   };
 }
@@ -78,6 +81,7 @@ export type SplitPostResult =
  * named after that half's provider.
  */
 export async function postSplitTarget(args: {
+  kind?: DisputeKind;
   split: DisputeSplit;
   party: PostingTarget | undefined;
   ledgerId?: string;
@@ -86,12 +90,14 @@ export async function postSplitTarget(args: {
   chargedAt: string | null;
   actor: string;
   date: string;
-  status: "won" | "lost" | "open";
+  /** Dispute: won/lost/open. Refund: "paid". */
+  status: "won" | "lost" | "open" | "paid";
   resolvedDate: string | null;
   customerName?: string;
   address?: string;
   notesPrefix: string;
 }): Promise<SplitPostResult> {
+  const kind: DisputeKind = args.kind ?? "dispute";
   const target: PostingTarget = args.party ?? "combined";
   const halves = args.split.halves.map((h) => ({ ...h }));
 
@@ -116,12 +122,12 @@ export async function postSplitTarget(args: {
   for (let i = 0; i < halves.length; i++) {
     const h = halves[i];
     const dry = await postDisputeCharge({
-      recordId: h.recordId ?? undefined, type: "dispute", jobId: h.jobId, amount: h.amount,
+      recordId: h.recordId ?? undefined, type: kind, jobId: h.jobId, amount: h.amount,
       ledgerId: ledgerFor[i], party: args.party, techId: args.techId, actor: args.actor, dryRun: true,
     });
     if (!dry.ok) return { ok: false, status: 400, error: `${halfLabel(h, i)}: ${dry.error}` };
     const cov = await coverageForInboxItem({
-      postedRecordId: h.recordId, kind: "dispute", computedShare: shareFromSnapshot(dry.snapshot),
+      postedRecordId: h.recordId, kind, computedShare: shareFromSnapshot(dry.snapshot),
       jobId: h.jobId, amount: h.amount, chargedAt: args.chargedAt, context: ALL_PRESENT,
     });
     const verdict = canPost(cov, target);
@@ -141,7 +147,7 @@ export async function postSplitTarget(args: {
     const h = halves[i];
     const result = await postDisputeCharge({
       recordId: h.recordId ?? undefined,
-      type: "dispute",
+      type: kind,
       jobId: h.jobId,
       amount: h.amount,
       date: args.date,
@@ -163,7 +169,7 @@ export async function postSplitTarget(args: {
     h.computeError = null;
     posted.push({ half: halfLabel(h, i), recordId: result.recordId, ledgerId: result.ledgerId, amount: result.postedAmount });
 
-    if (args.status === "won" || args.status === "lost") {
+    if (kind === "dispute" && (args.status === "won" || args.status === "lost")) {
       const patch = args.status === "won"
         ? { amount_recovered: h.amount, amount_open: 0, resolved_date: args.resolvedDate, updated_at: new Date().toISOString() }
         : { amount_recovered: 0, amount_open: h.amount, resolved_date: args.resolvedDate, updated_at: new Date().toISOString() };

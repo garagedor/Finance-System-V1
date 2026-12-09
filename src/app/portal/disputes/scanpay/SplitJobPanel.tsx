@@ -24,8 +24,10 @@ const box: React.CSSProperties = {
 };
 
 export default function SplitJobPanel({
-  endpoint, mainProvider, mainCollected, siblings, halves, confirmedBy,
+  endpoint, mainProvider, mainCollected, siblings, halves, confirmedBy, noun = "dispute",
 }: {
+  /** "dispute" or "refund" — only changes the wording. */
+  noun?: "dispute" | "refund";
   endpoint: string;
   mainProvider: string | null;
   mainCollected: number | null;
@@ -98,7 +100,7 @@ export default function SplitJobPanel({
         . This job ({mainProvider ?? "—"}) collected {mainCollected != null ? money(mainCollected) : "—"} of {money(total)}.
       </div>
       <div className="muted small" style={{ marginTop: 4 }}>
-        If it is one customer payment split between providers, confirm it. The dispute is then divided by what each half collected, and each provider is charged for its own half.
+        If it is one customer payment split between providers, confirm it. The {noun} is then divided by what each half collected, and each provider is charged for its own half.
       </div>
       <button className="portal-btn portal-btn-primary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 11 }} disabled={busy}
         onClick={() => act({ action: "split-confirm", jobIds: siblings.map((s) => s.jobId) })}>{busy ? "…" : "Confirm split"}</button>

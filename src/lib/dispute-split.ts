@@ -192,3 +192,19 @@ export function sumShares(shares: (ScanpayComputedShare | null | undefined)[]): 
     grossTip: add("grossTip"),
   };
 }
+
+/**
+ * The halves for a (possibly changed) total. Refund amounts arrive late or get
+ * corrected (payout lines, a person at confirm time), so a split confirmed
+ * against one amount may be posted against another. Unchanged → as is.
+ * Changed with nothing posted → re-divided by the stored collected amounts.
+ * Changed after a half was posted → null: the caller must refuse, because
+ * the posted half was charged on the old figure.
+ */
+export function halvesForTotal(split: DisputeSplit, total: number): SplitHalf[] | null {
+  const sum = Math.round(split.halves.reduce((s, h) => s + h.amount, 0) * 100);
+  if (sum === Math.round(total * 100)) return split.halves;
+  if (splitHasPostings(split)) return null;
+  const amounts = divideByCollected(total, split.halves.map((h) => h.collected));
+  return split.halves.map((h, i) => ({ ...h, amount: amounts[i], share: null, computeError: null }));
+}

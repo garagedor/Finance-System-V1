@@ -195,6 +195,10 @@ export interface ScanpayRefundRecord {
   chargedAt?: string | null;
   chargedBy?: string | null;
 
+  // Split job (lib/dispute-split) — same as on disputes: confirmed by a
+  // person; each half posts as its own finance_refund for its share.
+  split?: DisputeSplit | null;
+
   raw: ScanpayRefundRaw;
   synced_at: string;
   updated_at: string;

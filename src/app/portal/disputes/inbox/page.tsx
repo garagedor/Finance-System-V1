@@ -19,6 +19,19 @@ import CopyInvoiceButton from "./CopyInvoiceButton";
 import SplitJobPanel, { type SplitSiblingView, type SplitHalfView } from "../scanpay/SplitJobPanel";
 import { findSplitSiblings } from "@/lib/dispute-split-server";
 import { splitCoverage } from "@/lib/scanpay/split-dispute";
+import { halvesForTotal, type DisputeSplit } from "@/lib/dispute-split";
+
+/** The halves as the card shows them. A refund amount that changed after the
+ *  split (payout fill, correction) is shown re-divided, as the post will be. */
+function halvesView(split: DisputeSplit | null | undefined, total: number | null): SplitHalfView[] | undefined {
+  if (!split) return undefined;
+  const halves = (total != null && total > 0 ? halvesForTotal(split, total) : null) ?? split.halves;
+  return halves.map((h) => ({
+    jobId: h.jobId, provider: h.provider, collected: h.collected, amount: h.amount, recordId: h.recordId,
+    amLedgerCharge: h.share?.amLedgerCharge ?? null, providerCharge: h.share?.providerCharge ?? null,
+    computeError: h.computeError ?? null,
+  }));
+}
 import { coverageForInboxItems, type RecordCoverage } from "@/lib/dispute-coverage";
 import {
   type InboxStage, STAGE_LABEL, STAGE_STATUSES,
@@ -79,8 +92,12 @@ async function load(view: InboxStage, kind: Kind, f: Filters) {
     })), "refund"),
   ]);
   // Split jobs: one merged coverage across the halves' records.
-  const splitCov = await Promise.all(disputes.filter((d) => d.split).map(async (d) =>
-    [d._id, await splitCoverage(d.split!, d.chargedAt ?? null)] as const));
+  const splitCov = await Promise.all([
+    ...disputes.filter((d) => d.split).map(async (d) =>
+      [d._id, await splitCoverage(d.split!, d.chargedAt ?? null, "dispute")] as const),
+    ...refunds.filter((r) => r.split).map(async (r) =>
+      [r._id, await splitCoverage(r.split!, r.chargedAt ?? null, "refund")] as const),
+  ]);
   const coverage: Record<string, RecordCoverage> = {};
   for (const [id, c] of [...disputeCoverage, ...refundCoverage, ...splitCov]) {
     // An item with nothing posted and nothing to review has no panel to draw.
@@ -90,12 +107,12 @@ async function load(view: InboxStage, kind: Kind, f: Filters) {
 
   // Possible split jobs — only suggested, never applied (lib/dispute-split).
   // Asked only for items not split yet and with nothing posted.
-  const splitAsk = disputes.filter((d) => !d.split && d.matchedJobId && !d.postedRecordId && d.matchStatus !== "ignored");
-  const sibMap = await findSplitSiblings(splitAsk.map((d) => d.matchedJobId!));
+  const splitAsk = [...disputes, ...refunds].filter((x) => !x.split && x.matchedJobId && !x.postedRecordId && x.matchStatus !== "ignored");
+  const sibMap = await findSplitSiblings(splitAsk.map((x) => x.matchedJobId!));
   const splitSiblings: Record<string, SplitSiblingView[]> = {};
-  for (const d of splitAsk) {
-    const s = sibMap.get(d.matchedJobId!);
-    if (s?.length) splitSiblings[d._id] = s;
+  for (const x of splitAsk) {
+    const s = sibMap.get(x.matchedJobId!);
+    if (s?.length) splitSiblings[x._id] = s;
   }
 
   // Filter option lists from all enriched rows (pre-filter), like the old inbox.
@@ -220,7 +237,10 @@ function Shares({ cs }: { cs?: ScanpayRefundRecord["computedShare"] }) {
 const cardStyle: React.CSSProperties = { background: "#111827", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14, padding: "14px 16px" };
 const rowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr auto", gap: 14, alignItems: "start" };
 
-function RefundCard({ r, en, coverage }: { r: ScanpayRefundRecord; en?: JobEnrichment; coverage?: RecordCoverage }) {
+function RefundCard({ r, en, coverage, siblings }: { r: ScanpayRefundRecord; en?: JobEnrichment; coverage?: RecordCoverage; siblings?: SplitSiblingView[] }) {
+  const endpoint = `/api/portal/scanpay/refunds/${encodeURIComponent(r._id)}`;
+  const halves = halvesView(r.split, r.refundAmount ?? null);
+  const splitForPost = r.split?.halves.map((h) => ({ jobId: h.jobId, provider: h.provider }));
   const isFull = r.refundAmount != null && r.refundAmount >= r.originalAmount - 0.005;
   const pct = r.refundAmount != null && r.originalAmount > 0 ? Math.round((r.refundAmount / r.originalAmount) * 100) : null;
   const flagged = (r.matchStatus === "new" || r.matchStatus === "matched");
@@ -242,9 +262,10 @@ function RefundCard({ r, en, coverage }: { r: ScanpayRefundRecord; en?: JobEnric
           )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 9 }}>
             <Pill>Tech · {en?.tech ?? "—"}</Pill>
-            <Pill>Provider · {en?.provider ?? "—"}</Pill>
+            <Pill>Provider · {halves ? halves.map((h) => h.provider ?? "—").join(" + ") : (en?.provider ?? "—")}</Pill>
             <Pill>AM · {AM(en)}</Pill>
             {en?.jobStatus && <Pill tone={/closed|x close/i.test(en.jobStatus) ? "ok" : "warn"}>{en.jobStatus}</Pill>}
+            {halves && <Pill tone="accent">Split job</Pill>}
             {/partial/i.test(r.raw?.status ?? "") && <Pill tone="warn">partial refund</Pill>}
             {r.source === "invoice" && r.refundAmount == null && <Pill tone="warn">refund on invoice · check amount in ScanPay</Pill>}
             {r.refundAmountSource === "payout" && <Pill tone="ok">amount from ScanPay payout</Pill>}
@@ -252,6 +273,8 @@ function RefundCard({ r, en, coverage }: { r: ScanpayRefundRecord; en?: JobEnric
             {!r.matchedJobId && <Pill tone="warn">pick a job</Pill>}
           </div>
           <Shares cs={r.computedShare} />
+          <SplitJobPanel endpoint={endpoint} noun="refund" mainProvider={en?.provider ?? null} mainCollected={en?.collected ?? null}
+            siblings={siblings} halves={halves} confirmedBy={r.split?.confirmedBy ?? null} />
         </div>
         <div style={{ textAlign: "right", minWidth: 160 }}>
           <div className="small" style={{ color: "#94a3b8", display: "flex", flexDirection: "column", gap: 1, marginBottom: 8 }}>
@@ -268,9 +291,8 @@ function RefundCard({ r, en, coverage }: { r: ScanpayRefundRecord; en?: JobEnric
           )}
           <div style={{ marginTop: 10, display: "flex", justifyContent: "flex-end" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
-              <Coverage coverage={coverage} en={en}
-                endpoint={`/api/portal/scanpay/refunds/${encodeURIComponent(r._id)}`} />
-              <ScanpayRefundRowActions id={r._id} matchStatus={r.matchStatus} suggestedJobId={r.matchedJobId} suggestedLabel={r.candidates?.[0]?.address ?? null} originalAmount={r.originalAmount} paymentDate={r.paymentDate} chargedAt={r.chargedAt ?? null} refundAmount={r.refundAmount} refundDate={r.refundDate} fromPayout={r.refundAmountSource === "payout"} />
+              <Coverage coverage={coverage} en={en} endpoint={endpoint} split={splitForPost} />
+              <ScanpayRefundRowActions split={splitForPost} id={r._id} matchStatus={r.matchStatus} suggestedJobId={r.matchedJobId} suggestedLabel={r.candidates?.[0]?.address ?? null} originalAmount={r.originalAmount} paymentDate={r.paymentDate} chargedAt={r.chargedAt ?? null} refundAmount={r.refundAmount} refundDate={r.refundDate} fromPayout={r.refundAmountSource === "payout"} />
             </div>
           </div>
         </div>
@@ -282,11 +304,7 @@ function RefundCard({ r, en, coverage }: { r: ScanpayRefundRecord; en?: JobEnric
 function DisputeCard({ d, en, coverage, siblings }: { d: ScanpayDisputeRecord; en?: JobEnrichment; coverage?: RecordCoverage; siblings?: SplitSiblingView[] }) {
   const flagged = (d.matchStatus === "new" || d.matchStatus === "matched");
   const endpoint = `/api/portal/scanpay/${encodeURIComponent(d._id)}`;
-  const halves: SplitHalfView[] | undefined = d.split?.halves.map((h) => ({
-    jobId: h.jobId, provider: h.provider, collected: h.collected, amount: h.amount, recordId: h.recordId,
-    amLedgerCharge: h.share?.amLedgerCharge ?? null, providerCharge: h.share?.providerCharge ?? null,
-    computeError: h.computeError ?? null,
-  }));
+  const halves = halvesView(d.split, d.amount);
   const splitForPost = d.split?.halves.map((h) => ({ jobId: h.jobId, provider: h.provider }));
   return (
     <div style={{ ...cardStyle, borderLeft: flagged ? "3px solid #f59e0b" : cardStyle.border as string }}>
@@ -352,7 +370,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   };
 
   const items: Array<{ kind: "r" | "d"; date: string; node: React.ReactNode }> = [
-    ...d.refunds.map((r) => ({ kind: "r" as const, date: r.paymentDate ?? "", node: <RefundCard key={`r-${r._id}`} r={r} en={r.matchedJobId ? d.enrich.get(r.matchedJobId) : undefined} coverage={d.coverage[r._id]} /> })),
+    ...d.refunds.map((r) => ({ kind: "r" as const, date: r.paymentDate ?? "", node: <RefundCard key={`r-${r._id}`} r={r} en={r.matchedJobId ? d.enrich.get(r.matchedJobId) : undefined} coverage={d.coverage[r._id]} siblings={d.splitSiblings[r._id]} /> })),
     ...d.disputes.map((x) => ({ kind: "d" as const, date: x.disputedAt ?? "", node: <DisputeCard key={`d-${x._id}`} d={x} en={x.matchedJobId ? d.enrich.get(x.matchedJobId) : undefined} coverage={d.coverage[x._id]} siblings={d.splitSiblings[x._id]} /> })),
   ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
