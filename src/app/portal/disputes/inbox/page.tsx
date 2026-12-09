@@ -16,6 +16,9 @@ import PostingCoveragePanel from "../scanpay/PostingCoverage";
 import ScanpayRefundRowActions from "../scanpay/refunds/ScanpayRefundRowActions";
 import InboxLive from "./InboxLive";
 import CopyInvoiceButton from "./CopyInvoiceButton";
+import SplitJobPanel, { type SplitSiblingView, type SplitHalfView } from "../scanpay/SplitJobPanel";
+import { findSplitSiblings } from "@/lib/dispute-split-server";
+import { splitCoverage } from "@/lib/scanpay/split-dispute";
 import { coverageForInboxItems, type RecordCoverage } from "@/lib/dispute-coverage";
 import {
   type InboxStage, STAGE_LABEL, STAGE_STATUSES,
@@ -75,10 +78,24 @@ async function load(view: InboxStage, kind: Kind, f: Filters) {
       computedShare: r.computedShare, context: blankContext,
     })), "refund"),
   ]);
+  // Split jobs: one merged coverage across the halves' records.
+  const splitCov = await Promise.all(disputes.filter((d) => d.split).map(async (d) =>
+    [d._id, await splitCoverage(d.split!, d.chargedAt ?? null)] as const));
   const coverage: Record<string, RecordCoverage> = {};
-  for (const [id, c] of [...disputeCoverage, ...refundCoverage]) {
+  for (const [id, c] of [...disputeCoverage, ...refundCoverage, ...splitCov]) {
     // An item with nothing posted and nothing to review has no panel to draw.
     if (c.anyPosted || c.reviewRequired) coverage[id] = c;
+    else delete coverage[id];
+  }
+
+  // Possible split jobs — only suggested, never applied (lib/dispute-split).
+  // Asked only for items not split yet and with nothing posted.
+  const splitAsk = disputes.filter((d) => !d.split && d.matchedJobId && !d.postedRecordId && d.matchStatus !== "ignored");
+  const sibMap = await findSplitSiblings(splitAsk.map((d) => d.matchedJobId!));
+  const splitSiblings: Record<string, SplitSiblingView[]> = {};
+  for (const d of splitAsk) {
+    const s = sibMap.get(d.matchedJobId!);
+    if (s?.length) splitSiblings[d._id] = s;
   }
 
   // Filter option lists from all enriched rows (pre-filter), like the old inbox.
@@ -125,7 +142,7 @@ async function load(view: InboxStage, kind: Kind, f: Filters) {
   ]);
 
   return {
-    refunds: rRows, disputes: dRows, enrich, coverage, options,
+    refunds: rRows, disputes: dRows, enrich, coverage, options, splitSiblings,
     counts: {
       action: needsRefunds + needsDisputes,
       refunds: activeRefunds,
@@ -159,17 +176,19 @@ function Pill({ children, tone }: { children: React.ReactNode; tone?: "ok" | "wa
  * item looked finished.
  */
 function Coverage({
-  coverage, endpoint, en,
+  coverage, endpoint, en, split,
 }: {
   coverage?: RecordCoverage;
   endpoint: string;
   en?: JobEnrichment;
+  split?: { jobId: string; provider: string | null }[];
 }) {
   if (!coverage) return null;
   return (
     <PostingCoveragePanel
       coverage={coverage}
       endpoint={endpoint}
+      split={split}
       names={{
         areaManager: en?.areaManager ?? null,
         technician: en?.tech ?? null,
@@ -260,8 +279,15 @@ function RefundCard({ r, en, coverage }: { r: ScanpayRefundRecord; en?: JobEnric
   );
 }
 
-function DisputeCard({ d, en, coverage }: { d: ScanpayDisputeRecord; en?: JobEnrichment; coverage?: RecordCoverage }) {
+function DisputeCard({ d, en, coverage, siblings }: { d: ScanpayDisputeRecord; en?: JobEnrichment; coverage?: RecordCoverage; siblings?: SplitSiblingView[] }) {
   const flagged = (d.matchStatus === "new" || d.matchStatus === "matched");
+  const endpoint = `/api/portal/scanpay/${encodeURIComponent(d._id)}`;
+  const halves: SplitHalfView[] | undefined = d.split?.halves.map((h) => ({
+    jobId: h.jobId, provider: h.provider, collected: h.collected, amount: h.amount, recordId: h.recordId,
+    amLedgerCharge: h.share?.amLedgerCharge ?? null, providerCharge: h.share?.providerCharge ?? null,
+    computeError: h.computeError ?? null,
+  }));
+  const splitForPost = d.split?.halves.map((h) => ({ jobId: h.jobId, provider: h.provider }));
   return (
     <div style={{ ...cardStyle, borderLeft: flagged ? "3px solid #f59e0b" : cardStyle.border as string }}>
       <div style={rowStyle}>
@@ -276,12 +302,15 @@ function DisputeCard({ d, en, coverage }: { d: ScanpayDisputeRecord; en?: JobEnr
           <div className="muted small mono" style={{ marginTop: 2 }}>{d.invoiceNumber || "no invoice"}{d.reason ? ` · ${d.reason}` : ""} · {en?.address ? en.address.slice(0, 40) : (d.matchedJobId ? "no address" : "no match")}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 9 }}>
             <Pill>Tech · {en?.tech ?? "—"}</Pill>
-            <Pill>Provider · {en?.provider ?? "—"}</Pill>
+            <Pill>Provider · {halves ? halves.map((h) => h.provider ?? "—").join(" + ") : (en?.provider ?? "—")}</Pill>
             <Pill>AM · {AM(en)}</Pill>
             {en?.jobStatus && <Pill tone={/closed|x close/i.test(en.jobStatus) ? "ok" : "warn"}>{en.jobStatus}</Pill>}
+            {halves && <Pill tone="accent">Split job</Pill>}
             {!d.matchedJobId && <Pill tone="warn">pick a job</Pill>}
           </div>
           <Shares cs={d.computedShare} />
+          <SplitJobPanel endpoint={endpoint} mainProvider={en?.provider ?? null} mainCollected={en?.collected ?? null}
+            siblings={siblings} halves={halves} confirmedBy={d.split?.confirmedBy ?? null} />
         </div>
         <div style={{ textAlign: "right", minWidth: 160 }}>
           <div className="small" style={{ color: "#94a3b8", display: "flex", flexDirection: "column", gap: 1, marginBottom: 8 }}>
@@ -291,9 +320,8 @@ function DisputeCard({ d, en, coverage }: { d: ScanpayDisputeRecord; en?: JobEnr
           <div className="money money-neg" style={{ fontSize: 20, fontWeight: 700 }}>−{fmt$(d.amount)}</div>
           <div style={{ marginTop: 10, display: "flex", justifyContent: "flex-end" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
-              <Coverage coverage={coverage} en={en}
-                endpoint={`/api/portal/scanpay/${encodeURIComponent(d._id)}`} />
-              <ScanpayRowActions id={d._id} matchStatus={d.matchStatus} suggestedJobId={d.matchedJobId} suggestedLabel={d.candidates?.[0]?.address ?? null} amount={d.amount} chargedAt={d.chargedAt ?? null} />
+              <Coverage coverage={coverage} en={en} endpoint={endpoint} split={splitForPost} />
+              <ScanpayRowActions id={d._id} matchStatus={d.matchStatus} suggestedJobId={d.matchedJobId} suggestedLabel={d.candidates?.[0]?.address ?? null} amount={d.amount} chargedAt={d.chargedAt ?? null} split={splitForPost} />
             </div>
           </div>
         </div>
@@ -325,7 +353,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
   const items: Array<{ kind: "r" | "d"; date: string; node: React.ReactNode }> = [
     ...d.refunds.map((r) => ({ kind: "r" as const, date: r.paymentDate ?? "", node: <RefundCard key={`r-${r._id}`} r={r} en={r.matchedJobId ? d.enrich.get(r.matchedJobId) : undefined} coverage={d.coverage[r._id]} /> })),
-    ...d.disputes.map((x) => ({ kind: "d" as const, date: x.disputedAt ?? "", node: <DisputeCard key={`d-${x._id}`} d={x} en={x.matchedJobId ? d.enrich.get(x.matchedJobId) : undefined} coverage={d.coverage[x._id]} /> })),
+    ...d.disputes.map((x) => ({ kind: "d" as const, date: x.disputedAt ?? "", node: <DisputeCard key={`d-${x._id}`} d={x} en={x.matchedJobId ? d.enrich.get(x.matchedJobId) : undefined} coverage={d.coverage[x._id]} siblings={d.splitSiblings[x._id]} /> })),
   ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
   const tab = (v: InboxStage, label: string, count: number) => (

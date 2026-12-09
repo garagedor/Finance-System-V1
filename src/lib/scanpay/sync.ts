@@ -4,7 +4,7 @@ import { fetchScanpayDisputes, parseAmount, parseScanpayDate, normalizeOutcome }
 import { matchDispute } from "./match";
 import { postDisputeCharge } from "@/lib/dispute-service";
 import { shareFromSnapshot } from "./share";
-import { upsertCrmDispute } from "./crm-dispute";
+import { mirrorCrmDispute } from "./crm-dispute";
 import type { ScanpayDisputeRaw, ScanpayDisputeRecord, ScanpayComputedShare } from "@/types/scanpay";
 
 // Dry-run the shared engine for a matched dispute → its loss allocation
@@ -89,8 +89,9 @@ export async function syncNewScanpayDisputes(): Promise<{ fetched: number; creat
   const existing = new Set(await c.find({}, { projection: { _id: 1 } }).map((d) => d._id).toArray());
   // verified/posted disputes are mirrored to the CRM report — keep those rows'
   // status in sync too, so a Needs Response → Lost/Won change flows through.
-  const vp = await c.find({ matchStatus: { $in: ["verified", "posted"] } }, { projection: { _id: 1, matchedJobId: 1 } }).toArray();
+  const vp = await c.find({ matchStatus: { $in: ["verified", "posted"] } }, { projection: { _id: 1, matchedJobId: 1, split: 1 } }).toArray();
   const vpJob = new Map(vp.map((r) => [r._id, r.matchedJobId]));
+  const vpSplit = new Map(vp.map((r) => [r._id, r.split ?? null]));
 
   let created = 0, refreshed = 0, statusSynced = 0;
   for (const raw of list) {
@@ -108,8 +109,8 @@ export async function syncNewScanpayDisputes(): Promise<{ fetched: number; creat
       refreshed++;
       const jobId = vpJob.get(raw.disputeId);
       if (jobId) {
-        await upsertCrmDispute({
-          disputeId: raw.disputeId, jobId, amount: parseAmount(raw.amount),
+        await mirrorCrmDispute({
+          disputeId: raw.disputeId, jobId, amount: parseAmount(raw.amount), split: vpSplit.get(raw.disputeId),
           disputedAt: parseScanpayDate(raw.disputedDate), statusRaw: raw.status,
           outcome: normalizeOutcome(raw.status), resolvedAt: parseScanpayDate(raw.resultDate),
           respondBy: raw.respondBy,
@@ -137,8 +138,8 @@ export async function upsertScanpayDispute(
     await c.updateOne({ _id: raw.disputeId }, { $set: { ...core } });
     // Keep the CRM Disputes report row's status in sync for verified/posted.
     if ((existing.matchStatus === "verified" || existing.matchStatus === "posted") && existing.matchedJobId) {
-      await upsertCrmDispute({
-        disputeId: raw.disputeId, jobId: existing.matchedJobId, amount: core.amount,
+      await mirrorCrmDispute({
+        disputeId: raw.disputeId, jobId: existing.matchedJobId, amount: core.amount, split: existing.split ?? null,
         disputedAt: core.disputedAt, statusRaw: core.statusRaw, outcome: core.outcome,
         resolvedAt: core.resolvedAt, respondBy: raw.respondBy,
       });

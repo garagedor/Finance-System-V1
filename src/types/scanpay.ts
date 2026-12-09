@@ -4,6 +4,8 @@
 // (response is { data: ScanpayDisputeRaw[], meta: {...} }). Amounts arrive as
 // strings ("1344.00"); dates as mixed ISO / "03 July 2026" strings.
 
+import type { DisputeSplit } from "@/lib/dispute-split";
+
 export interface ScanpayDisputeRaw {
   disputeId: string;
   transactionId: string;
@@ -97,6 +99,11 @@ export interface ScanpayDisputeRecord {
   // dispute (manual mark, independent of ledger posting). null = still to charge.
   chargedAt?: string | null;
   chargedBy?: string | null;
+
+  // Split job (lib/dispute-split): the payment was split across two CRM jobs
+  // under different providers. Set only when a person confirms it; each half
+  // then posts as its own canonical record for its share of the amount.
+  split?: DisputeSplit | null;
 
   raw: ScanpayDisputeRaw;
   synced_at: string;

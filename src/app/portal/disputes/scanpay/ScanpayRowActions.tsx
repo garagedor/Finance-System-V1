@@ -9,8 +9,10 @@ type Job = { _id: string; date: string | null; address: string | null; clientNam
 const money = (n: number) => `$${(Math.round(n * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function ScanpayRowActions({
-  id, matchStatus, suggestedJobId, suggestedLabel, amount, chargedAt,
+  id, matchStatus, suggestedJobId, suggestedLabel, amount, chargedAt, split,
 }: {
+  /** Split job halves — passed to the post dialog for per-half provider ledgers. */
+  split?: { jobId: string; provider: string | null }[];
   id: string;
   matchStatus: string;
   suggestedJobId: string | null;
@@ -90,7 +92,7 @@ export default function ScanpayRowActions({
       <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
         {err && <span className="small" style={{ color: "var(--ds-crit-text)", flexBasis: "100%", textAlign: "right" }}>{err}</span>}
         <span className="muted small" style={{ color: "var(--ds-ok-text)" }}>✔ verified</span>
-        <PostToLedgerDialog endpoint={`/api/portal/scanpay/${encodeURIComponent(id)}`} />
+        <PostToLedgerDialog endpoint={`/api/portal/scanpay/${encodeURIComponent(id)}`} split={split} />
         <button className="portal-btn portal-btn-ghost" style={{ padding: "4px 10px", fontSize: 11 }} disabled={busy}
           onClick={() => act({ action: "unverify" })}>Unverify</button>
         <button className="portal-btn portal-btn-ghost" style={{ padding: "4px 10px", fontSize: 11 }} disabled={busy}

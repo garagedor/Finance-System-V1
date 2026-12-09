@@ -21,6 +21,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
+import SplitProviderLedgers, { allChosen, type SplitHalfRef } from "./SplitProviderLedgers";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { PostingCoverage, PostingTarget, TargetCoverage } from "@/lib/dispute-targets";
@@ -59,9 +60,11 @@ function suggestedHolder(target: PostingTarget, names: PartyNames): string {
 }
 
 export default function PostingCoveragePanel({
-  coverage, endpoint, names, compact,
+  coverage, endpoint, names, compact, split,
 }: {
   coverage: PostingCoverage;
+  /** Split job halves (lib/dispute-split): provider posts take a ledger per half. */
+  split?: SplitHalfRef[];
   /** The item's action endpoint — the same one Post already uses. */
   endpoint: string;
   names: PartyNames;
@@ -147,7 +150,7 @@ export default function PostingCoveragePanel({
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
           {open.map((t) => (
             <PostTargetButton key={t.target} target={t} endpoint={endpoint}
-              suggested={suggestedHolder(t.target, names)} />
+              suggested={suggestedHolder(t.target, names)} split={split} />
           ))}
         </div>
       )}
@@ -208,12 +211,15 @@ function PostedChip({ t }: { t: TargetCoverage }) {
 }
 
 function PostTargetButton({
-  target, endpoint, suggested,
+  target, endpoint, suggested, split,
 }: {
   target: TargetCoverage;
   endpoint: string;
   suggested: string;
+  split?: SplitHalfRef[];
 }) {
+  const perHalf = !!split && split.length > 1 && target.target === "provider";
+  const [ledgerIds, setLedgerIds] = useState<Record<string, string>>({});
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -263,7 +269,7 @@ function PostTargetButton({
     try {
       const res = await fetch(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "confirm", party: target.target, ledgerId: ledgerId || undefined }),
+        body: JSON.stringify({ action: "confirm", party: target.target, ledgerId: ledgerId || undefined, ledgerIds: perHalf ? ledgerIds : undefined }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
@@ -277,7 +283,7 @@ function PostTargetButton({
   const wantRoles = ROLE_FOR_TARGET[target.target];
   const matching = ledgers.filter((l) => wantRoles.includes(normRole(l.role)));
   const others = ledgers.filter((l) => !wantRoles.includes(normRole(l.role)));
-  const canSubmit = !!ledgerId || mayUseAutomatic;
+  const canSubmit = perHalf ? allChosen(split!, ledgerIds) : (!!ledgerId || mayUseAutomatic);
 
   return (
     <>
@@ -303,6 +309,9 @@ function PostTargetButton({
               already posted for this item — it never replaces one.
             </div>
 
+            {perHalf ? (
+              <SplitProviderLedgers split={split!} ledgers={ledgers} chosen={ledgerIds} onChange={setLedgerIds} />
+            ) : (<>
             <label className="portal-label">Ledger</label>
             <select className="portal-input" value={ledgerId} onChange={(e) => setLedgerId(e.target.value)}
               style={{ marginBottom: 6 }}>
@@ -341,6 +350,7 @@ function PostTargetButton({
                 Left automatic, this posts to the job&apos;s Area-Manager ledger, creating it if it does not exist.
               </div>
             )}
+            </>)}
 
             {err && <div className="portal-alert portal-alert-error" style={{ marginBottom: 10 }}>{err}</div>}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>

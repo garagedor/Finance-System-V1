@@ -8,6 +8,10 @@
 //   { action: "ignore" }          → drop it from the queue (refused once money
 //                                   has actually been posted).
 //   { action: "reopen" }          → back to matched/new (does NOT unpost).
+//   { action: "split-confirm", jobIds } → the matched job is one half of a
+//                                   split job (lib/dispute-split); divide the
+//                                   dispute across it and these other halves.
+//   { action: "split-undo" }      → back to one job (refused once posted).
 //
 // All money math stays in postDisputeCharge — this endpoint only submits
 // inputs. Which targets remain comes from lib/dispute-coverage, which reads
@@ -20,7 +24,10 @@ import { postDisputeCharge } from "@/lib/dispute-service";
 import { coverageForInboxItem, coverageForRecord } from "@/lib/dispute-coverage";
 import { canPost, TARGET_LABEL, type PostingTarget } from "@/lib/dispute-targets.ts";
 import { shareFromSnapshot } from "@/lib/scanpay/share";
-import { upsertCrmDispute, removeCrmDispute } from "@/lib/scanpay/crm-dispute";
+import { mirrorCrmDispute, removeCrmDispute } from "@/lib/scanpay/crm-dispute";
+import { buildHalves, splitHasPostings, sumShares, type DisputeSplit } from "@/lib/dispute-split";
+import { findSplitSiblings, loadSplitJobs } from "@/lib/dispute-split-server";
+import { postSplitTarget, previewHalves, splitCoverage } from "@/lib/scanpay/split-dispute";
 import type { ScanpayDisputeRecord } from "@/types/scanpay";
 import type { DisputeRecord } from "@/types/finance";
 import type { UpdateFilter } from "mongodb";
@@ -33,7 +40,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await ctx.params;
-  const body = (await req.json().catch(() => ({}))) as { action?: string; jobId?: string; date?: string; ledgerId?: string; party?: string; techId?: string };
+  const body = (await req.json().catch(() => ({}))) as {
+    action?: string; jobId?: string; date?: string; ledgerId?: string; party?: string; techId?: string;
+    /** split-confirm: the OTHER halves of the matched job. */
+    jobIds?: string[];
+    /** confirm on a split job, provider target: ledger per half, by job id. */
+    ledgerIds?: Record<string, string>;
+  };
   const action = body.action;
 
   await ensureFinanceIndexes();
@@ -47,7 +60,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // record that claims nothing happened — the balance would still carry the
     // charge while the inbox said it was dropped. Reverse the entries on the
     // ledger first; that is the act that undoes a charge.
-    if (rec.postedRecordId) {
+    if (rec.split) {
+      const cov = await splitCoverage(rec.split, rec.chargedAt ?? null);
+      if (cov.anyPosted) {
+        return NextResponse.json({
+          error: "This split dispute is already charged on at least one half. Reverse the ledger entries first — ignoring it here would leave the money on the ledger.",
+        }, { status: 409 });
+      }
+    } else if (rec.postedRecordId) {
       const cov = await coverageForRecord(rec.postedRecordId, "dispute");
       if (cov?.anyPosted) {
         const posted = cov.targets.filter((t) => t.posted).map((t) => t.label).join(", ");
@@ -82,23 +102,106 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (action === "verify") {
     const jobId = String(body.jobId ?? rec.matchedJobId ?? "").trim();
     if (!jobId) return NextResponse.json({ error: "Select a job to verify against" }, { status: 400 });
-    const dry = await postDisputeCharge({ type: "dispute", jobId, amount: rec.amount, actor: session.name, dryRun: true });
-    const computedShare = dry.ok ? shareFromSnapshot(dry.snapshot) : null;
+
+    // A split stays only while it is still about the same matched job.
+    // Re-picking a different job drops it — unless something is posted.
+    let split: DisputeSplit | null = rec.split ?? null;
+    if (split && split.halves[0].jobId !== jobId) {
+      if (splitHasPostings(split)) {
+        return NextResponse.json({ error: "This dispute is a split job with postings. Reverse them and undo the split before picking a different job." }, { status: 409 });
+      }
+      split = null;
+    }
+
+    let computedShare; let computeError: string | null;
+    if (split) {
+      const halves = await previewHalves(split.halves, session.name);
+      split = { ...split, halves };
+      computedShare = sumShares(halves.map((h) => h.share));
+      computeError = halves.map((h, i) => (h.computeError ? `half ${i + 1}: ${h.computeError}` : null)).filter(Boolean).join(" · ") || null;
+    } else {
+      const dry = await postDisputeCharge({ type: "dispute", jobId, amount: rec.amount, actor: session.name, dryRun: true });
+      computedShare = dry.ok ? shareFromSnapshot(dry.snapshot) : null;
+      computeError = dry.ok ? null : dry.error;
+    }
     await sc.updateOne({ _id: id }, { $set: {
       matchStatus: "verified",
       matchedJobId: jobId,
       matchMethod: body.jobId && body.jobId !== rec.matchedJobId ? "manual" : (rec.matchMethod ?? "manual"),
       computedShare,
-      computeError: dry.ok ? null : dry.error,
+      computeError,
+      split,
       updated_at: new Date().toISOString(),
     } });
-    // Mirror onto the CRM Disputes report.
-    await upsertCrmDispute({
-      disputeId: rec.disputeId, jobId, amount: rec.amount,
+    // Mirror onto the CRM Disputes report (one row per half when split).
+    await mirrorCrmDispute({
+      disputeId: rec.disputeId, jobId, amount: rec.amount, split,
       disputedAt: rec.disputedAt, statusRaw: rec.statusRaw, outcome: rec.outcome,
       resolvedAt: rec.resolvedAt, respondBy: rec.raw?.respondBy,
     });
     return NextResponse.json({ ok: true, matchStatus: "verified" });
+  }
+
+  // Split job — confirm the matched job is one half of a split (same lead from
+  // two providers, closed once, entered as two jobs). Owner rule 2026-12-09:
+  // never assumed, a person confirms; the amount is divided by what each half
+  // collected and the locked formula runs on each half.
+  if (action === "split-confirm") {
+    const mainId = rec.matchedJobId;
+    if (!mainId) return NextResponse.json({ error: "Link the dispute to a job first." }, { status: 400 });
+    if (splitHasPostings(rec.split) || (!rec.split && rec.postedRecordId)) {
+      return NextResponse.json({ error: "Something is already posted for this dispute. Reverse it before splitting." }, { status: 409 });
+    }
+    const wanted = [...new Set((body.jobIds ?? []).map(String).filter((j) => j && j !== mainId))];
+    if (!wanted.length) return NextResponse.json({ error: "Choose the other half of the split." }, { status: 400 });
+    // Re-check on the server: only real siblings (same day, tech, address,
+    // both collected) may be joined.
+    const sibs = (await findSplitSiblings([mainId])).get(mainId) ?? [];
+    const bad = wanted.filter((j) => !sibs.some((s) => s.jobId === j));
+    if (bad.length) return NextResponse.json({ error: `Not the same job on the same day: ${bad.join(", ")}` }, { status: 400 });
+
+    const jobs = await loadSplitJobs([mainId, ...wanted]);
+    const ordered = [mainId, ...wanted].map((j) => jobs.get(j)).filter((j): j is NonNullable<typeof j> => !!j);
+    const halves = await previewHalves(buildHalves(Number(rec.amount), ordered), session.name);
+    const split: DisputeSplit = { confirmedAt: new Date().toISOString(), confirmedBy: session.name, halves };
+    const computeError = halves.map((h, i) => (h.computeError ? `half ${i + 1}: ${h.computeError}` : null)).filter(Boolean).join(" · ") || null;
+    await sc.updateOne({ _id: id }, { $set: {
+      split,
+      // Confirming a split is a human decision about the match, so the sync
+      // must preserve it like any verified item.
+      matchStatus: "verified",
+      computedShare: sumShares(halves.map((h) => h.share)),
+      computeError,
+      updated_at: new Date().toISOString(),
+    } });
+    await mirrorCrmDispute({
+      disputeId: rec.disputeId, jobId: mainId, amount: rec.amount, split,
+      disputedAt: rec.disputedAt, statusRaw: rec.statusRaw, outcome: rec.outcome,
+      resolvedAt: rec.resolvedAt, respondBy: rec.raw?.respondBy,
+    });
+    return NextResponse.json({ ok: true, split });
+  }
+  if (action === "split-undo") {
+    if (!rec.split) return NextResponse.json({ ok: true });
+    if (splitHasPostings(rec.split)) {
+      return NextResponse.json({ error: "A half of this split is already posted. Reverse the ledger entries first." }, { status: 409 });
+    }
+    const jobId = rec.split.halves[0].jobId;
+    const dry = await postDisputeCharge({ type: "dispute", jobId, amount: rec.amount, actor: session.name, dryRun: true });
+    await sc.updateOne({ _id: id }, { $set: {
+      split: null,
+      computedShare: dry.ok ? shareFromSnapshot(dry.snapshot) : null,
+      computeError: dry.ok ? null : dry.error,
+      updated_at: new Date().toISOString(),
+    } });
+    if (rec.matchStatus === "verified" || rec.matchStatus === "posted") {
+      await mirrorCrmDispute({
+        disputeId: rec.disputeId, jobId, amount: rec.amount, split: null,
+        disputedAt: rec.disputedAt, statusRaw: rec.statusRaw, outcome: rec.outcome,
+        resolvedAt: rec.resolvedAt, respondBy: rec.raw?.respondBy,
+      });
+    }
+    return NextResponse.json({ ok: true });
   }
   if (action === "unverify") {
     await removeCrmDispute(rec.disputeId);
@@ -119,6 +222,36 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const target: PostingTarget = party ?? "combined";
   const ledgerId = body.ledgerId ? String(body.ledgerId) : undefined;
   const techId = body.techId ? String(body.techId) : undefined;
+  const status = rec.outcome === "won" ? "won" : rec.outcome === "lost" ? "lost" : "open";
+
+  // Split job: each half posts as its own record (lib/scanpay/split-dispute).
+  if (rec.split) {
+    if (body.jobId && body.jobId !== rec.split.halves[0].jobId) {
+      return NextResponse.json({ error: "This dispute is a split job. Undo the split before posting against a different job." }, { status: 409 });
+    }
+    const r = await postSplitTarget({
+      split: rec.split, party, ledgerId, ledgerIds: body.ledgerIds, techId,
+      chargedAt: rec.chargedAt ?? null, actor: session.name,
+      date: dayOf(rec.disputedAt), status,
+      resolvedDate: status === "won" ? dayOf(rec.resolvedAt) : status === "lost" && rec.resolvedAt ? dayOf(rec.resolvedAt) : null,
+      customerName: rec.customerName || undefined, address: rec.serviceAddress || undefined,
+      notesPrefix: `ScanPay ${rec.disputeId} · ${rec.reason || "dispute"}`,
+    });
+    const halves = r.halves;
+    if (halves) {
+      const firstPosted = halves.find((h) => h.recordId)?.recordId ?? null;
+      await sc.updateOne({ _id: id }, { $set: {
+        split: { ...rec.split, halves },
+        matchStatus: firstPosted ? "posted" : rec.matchStatus,
+        postedRecordId: halves[0].recordId ?? firstPosted,
+        computedShare: sumShares(halves.map((h) => h.share)),
+        computeError: null,
+        updated_at: new Date().toISOString(),
+      } });
+    }
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    return NextResponse.json({ ok: true, matchStatus: "posted", split: true, posted: r.posted, skipped: r.skipped });
+  }
 
   // Work the split out fresh for THIS post (this job, ledger, party) instead
   // of trusting rec.computedShare. That copy is saved at sync/verify time and
@@ -173,8 +306,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   // ScanPay outcome → dispute status. A won dispute records the recovery on its
   // resolution date; a lost one stays a loss; anything else is still open.
-  const status = rec.outcome === "won" ? "won" : rec.outcome === "lost" ? "lost" : "open";
-
   // Post the chosen slice to the chosen ledger (same as adding the dispute
   // from inside a ledger). Omit both → the full AM charge to the job's
   // Area-Manager ledger, as before. `recordId` reuses the canonical record
