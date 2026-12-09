@@ -117,6 +117,22 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // AM figure, which the target model calls `combined`.
   const party = (["technician", "area_manager", "provider", "combined"] as const).find((p) => p === body.party);
   const target: PostingTarget = party ?? "combined";
+  const ledgerId = body.ledgerId ? String(body.ledgerId) : undefined;
+  const techId = body.techId ? String(body.techId) : undefined;
+
+  // Work the split out fresh for THIS post (this job, ledger, party) instead
+  // of trusting rec.computedShare. That copy is saved at sync/verify time and
+  // is null when that attempt failed — e.g. no Area Manager on the location
+  // (Nashville, 2026-12-09) — which read as a $0 slice and refused a valid
+  // post to an explicitly chosen ledger with "share of the loss is zero".
+  // A dry run writes nothing; if it refuses, its reason is the real one.
+  const fresh = await postDisputeCharge({
+    recordId: rec.postedRecordId ?? undefined,
+    type: "dispute", jobId, amount: rec.amount,
+    ledgerId, party, techId, actor: session.name, dryRun: true,
+  });
+  if (!fresh.ok) return NextResponse.json({ error: fresh.error }, { status: 400 });
+  const freshShare = shareFromSnapshot(fresh.snapshot);
 
   // Already posted is no longer a reason to refuse the ITEM — only a reason to
   // refuse THIS target. The provider can still be charged after the Area
@@ -130,7 +146,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const cov = await coverageForInboxItem({
       postedRecordId: rec.postedRecordId ?? null,
       kind: "dispute",
-      computedShare: rec.computedShare,
+      computedShare: freshShare,
       scanpayId: rec._id,
       jobId,
       amount: Number(rec.amount),
@@ -174,9 +190,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     customer_name: rec.customerName || undefined,
     address: rec.serviceAddress || undefined,
     notes: `ScanPay ${rec.disputeId} · ${rec.reason || "dispute"}`,
-    ledgerId: body.ledgerId ? String(body.ledgerId) : undefined,
+    ledgerId,
     party,
-    techId: body.techId ? String(body.techId) : undefined,
+    techId,
     actor: session.name,
   });
 
@@ -214,6 +230,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       matchedJobId: jobId,
       matchMethod: body.jobId && body.jobId !== rec.matchedJobId ? "manual" : (rec.matchMethod ?? "manual"),
       postedRecordId: result.recordId,
+      // Refresh the stored split (it may be missing or stale, see above), so
+      // the inbox stops showing an old compute error.
+      computedShare: shareFromSnapshot(result.snapshot),
+      computeError: null,
       // Legacy single link, kept for the records that already carry it. The
       // Posted tab reads coverage from the ledger entries, not from this.
       ledgerEntryId: result.ledgerEntryId,

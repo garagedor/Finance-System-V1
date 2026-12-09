@@ -105,6 +105,21 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // target model calls `combined`.
   const party = (["technician", "area_manager", "provider", "combined"] as const).find((p) => p === body.party);
   const target: PostingTarget = party ?? "combined";
+  const ledgerId = body.ledgerId ? String(body.ledgerId) : undefined;
+  const techId = body.techId ? String(body.techId) : undefined;
+
+  // Work the split out fresh for THIS post rather than trusting
+  // rec.computedShare, which is null when the sync/verify attempt failed
+  // (e.g. no Area Manager on the location) and then read as a $0 slice —
+  // refusing a valid post with "share of the loss is zero". A dry run writes
+  // nothing; if it refuses, its reason is the real one. (2026-12-09)
+  const fresh = await postDisputeCharge({
+    recordId: rec.postedRecordId ?? undefined,
+    type: "refund", jobId, amount, date,
+    ledgerId, party, techId, actor: session.name, dryRun: true,
+  });
+  if (!fresh.ok) return NextResponse.json({ error: fresh.error }, { status: 400 });
+  const freshShare = shareFromSnapshot(fresh.snapshot);
 
   // Already posted refuses only THIS target, not the item. Coverage is read
   // from the ledger entries, so a slice charged from a ledger page counts.
@@ -116,7 +131,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const cov = await coverageForInboxItem({
       postedRecordId: rec.postedRecordId ?? null,
       kind: "refund",
-      computedShare: rec.computedShare,
+      computedShare: freshShare,
       scanpayId: rec._id,
       jobId,
       amount: Number(amount),
@@ -148,9 +163,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     date,
     status: "paid", // a refund we've issued
     notes: `ScanPay refund ${rec.paymentId} · invoice ${rec.invoiceNumber}`,
-    ledgerId: body.ledgerId ? String(body.ledgerId) : undefined,
+    ledgerId,
     party,
-    techId: body.techId ? String(body.techId) : undefined,
+    techId,
     actor: session.name,
   });
 

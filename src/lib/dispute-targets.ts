@@ -274,7 +274,10 @@ function eligibilityOf(
   // A zero slice is not a charge. Posting it would put a $0.00 line on
   // somebody's ledger, which is noise pretending to be a record.
   if (!(amount > 0)) {
-    return { eligible: false, reason: "This party's share of the loss is zero." };
+    return {
+      eligible: false,
+      reason: "This party's share of the loss is zero ($0). Check the linked job: it usually means the job shows $0 collected in the CRM (payment never entered, or the wrong job is linked), or this party's % is 0.",
+    };
   }
   return { eligible: true, reason: null };
 }
