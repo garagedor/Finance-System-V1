@@ -1,5 +1,5 @@
 // CRM side · 317 LIVE ARENA prize lines for the Balance Report, its PDF and the
-// ledger "Add CRM Balance Report" import. READ-ONLY: prize credits are posted by the
+// ledger "Add CRM Balance Report" import. TURNED OFF 2026-12-14 (PRIZES_IN_BALANCE_REPORT). READ-ONLY: prize credits are posted by the
 // owner in the Arena Control Center and stored in the Arena database; this module
 // only reads them (through the Arena's own restricted connection).
 //
@@ -24,9 +24,18 @@ export interface ArenaPrizeSection {
 
 const NONE: PrizeEffects = { tech: { lines: [], total: 0 }, location: { lines: [], total: 0 } };
 
+/**
+ * Owner 2026-12-14: "take out the prizes from the balance report, show it only on the
+ * 317 live arena manager". false = no prize lines in the Balance Report, its Quick
+ * Totals, the multi-tech view, the PDFs or the ledger "Add CRM Balance Report" import;
+ * the prize records stay in the Arena Control Center (Results → Prizes). true restores
+ * the 2026-12-01 behaviour unchanged.
+ */
+export const PRIZES_IN_BALANCE_REPORT = false;
+
 /** Both sides for one CRM technician over [start, end]. */
 export async function arenaPrizeEffects(crmTech: string, start: string | null, end: string | null): Promise<PrizeEffects & { available: boolean }> {
-  if (!crmTech) return { ...NONE, available: true };
+  if (!PRIZES_IN_BALANCE_REPORT || !crmTech) return { ...NONE, available: true };
   try {
     const { arenaDb } = await arenaContexts();
     const credits = await listPrizeCredits(arenaDb, { crmTech });

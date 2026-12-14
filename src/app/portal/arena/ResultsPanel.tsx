@@ -338,7 +338,7 @@ export default function ResultsPanel({ id, canEdit, who, onClose, onChanged }: {
           {canEdit && d.isOwner && st === "in_review" && !beta && !d.approvalOpen &&
             <button className="portal-btn portal-btn-primary" disabled={busy || d.blockers.length > 0} onClick={approveNow} data-testid="arena-approve-now"
               title={d.blockers.length ? d.blockers.join("; ") : `The waiting time ends ${when(d.window.approvalOpensAt)}; approve now with a reason`}>Approve winners now</button>}
-          {d.approved && !beta && <button className="portal-btn" onClick={() => setPrizes((x) => !x)} data-testid="arena-prize-credits-btn" title="Post the approved prizes to the CRM Balance Reports (owner)">Prizes → Balance Reports</button>}
+          {d.approved && !beta && <button className="portal-btn" onClick={() => setPrizes((x) => !x)} data-testid="arena-prize-credits-btn" title="The approved prizes: winners, amounts and the location manager's share (Arena only)">Prizes</button>}
           {rows.length > 0 && <button className="portal-btn" onClick={makeMessage} data-testid="arena-group-message-btn" title="Hebrew summary for the technicians' WhatsApp group">Group message (Hebrew)</button>}
           {rows.length > 0 && <a className="portal-btn" href={`/api/arena/admin/competitions/${id}/export`} data-testid="arena-export">Export to Excel</a>}
           <button className="portal-btn" onClick={onClose}>Close</button>

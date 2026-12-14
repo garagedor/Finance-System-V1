@@ -165,7 +165,7 @@ export default function RulesEditor({
             <input className="portal-input" type="number" min={0} max={100} step={1} placeholder="50 (default)"
               value={r.prizes.locationManagerShareBp === undefined ? "" : r.prizes.locationManagerShareBp / 100}
               onChange={(e) => set((x) => { if (e.target.value === "") delete x.prizes.locationManagerShareBp; else x.prizes.locationManagerShareBp = Math.round(Number(e.target.value) * 100); })} />
-            <span className="muted small">When the owner posts approved prizes to the Balance Reports, the winner&apos;s location manager is charged this share. Empty = 50%.</span>
+            <span className="muted small">The winner&apos;s location manager&apos;s share of each prize, shown on the Arena prize record. Empty = 50%.</span>
           </label>
         </div>
         <p className="small" style={{ margin: "6px 0 0", color: maxPayout > r.prizes.budgetCents ? "var(--ds-crit-text)" : undefined }}>

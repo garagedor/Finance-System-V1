@@ -1,5 +1,5 @@
 "use client";
-// Owner: post an approved official week's prizes to the CRM Balance Reports.
+// Owner: record an approved official week's prizes (Arena only; owner 2026-12-14: not in the Balance Reports).
 // Preview first; posting is owner-only, insert-only, audited; mistakes are voided with a reason.
 import { useCallback, useEffect, useState } from "react";
 import { api, dollars, when } from "./arena-ui";
@@ -42,7 +42,7 @@ export default function PrizeCreditsPanel({ id, onDone }: { id: string; onDone: 
   const post = async () => {
     if (!d) return;
     const total = pending.reduce((s, l) => s + l.amountCents, 0);
-    if (!window.confirm(`Post ${pending.length} prize(s), ${dollars(total)} in total, to the Balance Reports dated ${d.plan.creditDate}?\n\nTechnicians are credited the full prize; location managers are charged their share. This is audited. A mistake can be voided later with a reason.`)) return;
+    if (!window.confirm(`Record ${pending.length} prize(s), ${dollars(total)} in total, dated ${d.plan.creditDate}?\n\nThey are kept here in the 317 Live Arena only (not in the Balance Reports). This is audited. A mistake can be voided later with a reason.`)) return;
     setBusy(true); setMsg(null);
     try {
       const r = await api<{ inserted: string[]; skipped: string[]; message?: string }>(`/api/arena/admin/competitions/${id}/prize-credits`, { method: "POST", body: { action: "post", techChoice: choice, companyPaysFull: paysFull } });
@@ -52,7 +52,7 @@ export default function PrizeCreditsPanel({ id, onDone }: { id: string; onDone: 
     finally { setBusy(false); }
   };
   const voidIt = async (c: Credit) => {
-    const reason = window.prompt(`Void the prize credit for ${c.displayName} (${dollars(c.amountCents)})?\nIt disappears from the Balance Reports; the record stays in the audit.\n\nReason (required):`, "");
+    const reason = window.prompt(`Void the prize credit for ${c.displayName} (${dollars(c.amountCents)})?\nThe record stays in the audit.\n\nReason (required):`, "");
     if (!reason) return;
     setBusy(true);
     try { await api(`/api/arena/admin/competitions/${id}/prize-credits`, { method: "POST", body: { action: "void", creditId: c._id, reason } }); await load(); onDone(); }
@@ -62,15 +62,15 @@ export default function PrizeCreditsPanel({ id, onDone }: { id: string; onDone: 
 
   return (
     <div className="portal-card" style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="arena-prize-credits">
-      <b>Prizes → Balance Reports</b>
+      <b>Prizes</b>
       {err && <div className="portal-alert portal-alert-error" role="alert">{err}</div>}
       {!d && !err && <div className="muted small">Loading…</div>}
       {d && (
         <>
           <div className="muted small">
-            Dated <b>{d.plan.creditDate}</b>, the last day of the competition week, so each prize is a line in that week&apos;s Balance Report.
-            Technician: the company owes the full prize (Tech mode). Location manager: charged {d.plan.lmShareBp / 100}% of each prize (Location mode of the same technician&apos;s report).
-            The ledger &quot;Add CRM Balance Report&quot; includes them.
+            The prize record for this week, dated <b>{d.plan.creditDate}</b> (the last day of the competition week): each winner&apos;s prize and the
+            location manager&apos;s {d.plan.lmShareBp / 100}% share. Shown here in the 317 Live Arena only. Prizes are <b>not</b> added to the
+            Balance Reports or the ledger imports; pay and charge them manually.
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="portal-table">
@@ -110,7 +110,7 @@ export default function PrizeCreditsPanel({ id, onDone }: { id: string; onDone: 
           {d.isOwner && pending.length > 0 && (
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <button className="portal-btn portal-btn-primary" disabled={busy || blocked.length > 0} onClick={post} data-testid="arena-prize-post">
-                Post {pending.length} prize(s) to the Balance Reports
+                Record {pending.length} prize(s)
               </button>
               {blocked.length > 0 && <span className="small text-danger">Resolve the red items first.</span>}
             </div>

@@ -1,4 +1,5 @@
-// 317 LIVE ARENA · post an APPROVED official week's prizes to the CRM Balance Reports.
+// 317 LIVE ARENA · record an APPROVED official week's prizes (Arena only since 2026-12-14;
+// the Balance Reports no longer read them, see PRIZES_IN_BALANCE_REPORT).
 //   GET   preview: every winner, the CRM technician and location, the location manager
 //         charged (the week's rules share, default 50%), what blocks posting, and what is posted.
 //   POST  { action: "post", techChoice?: {competitorId: crmName}, companyPaysFull?: [competitorId] }
