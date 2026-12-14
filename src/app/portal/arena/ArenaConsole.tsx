@@ -84,10 +84,10 @@ export default function ArenaConsole() {
       return (
         <RulesEditor
           initial={editing.rules}
-          title={`${editing.amend ? "Change the active week" : "Rules"} · week of ${weekLabel(editing.id.replace("arena_", ""))}`}
+          title={`${editing.amend ? "Change this week's rules" : "Rules"} · week of ${weekLabel(editing.id.replace("arena_", ""))}`}
           saveLabel={editing.amend ? "Change rules and notify technicians" : "Save as a new version"}
           needsReason={editing.amend}
-          extra={editing.amend ? <div className="portal-alert portal-alert-warn">This week is running. A change creates a new rule version, is logged with your reason, and shows technicians a notice.</div> : undefined}
+          extra={editing.amend ? <div className="portal-alert portal-alert-warn">You can change this week's rules until you approve the winners. A change creates a new rule version, is logged with your reason, and shows technicians a notice. A week in review is re-checked with the new rules right away.</div> : undefined}
           onCancel={() => setEditing(null)}
           onSave={async (rules, reason) => {
             if (editing.amend) await api(`/api/arena/admin/competitions/${editing.id}/action`, { method: "POST", body: { action: "amend", rules, reason } });
@@ -294,7 +294,7 @@ function Weeks({ data, who, setError, onEdit, done }: {
                       {edit && c.status === "draft" && <button className="portal-btn" onClick={() => act(c._id, "schedule", false)}>Schedule</button>}
                       {edit && owner && c.status === "scheduled" && <button className="portal-btn portal-btn-primary" onClick={() => act(c._id, "activate", false)}>{c.beta ? "Start LIVE BETA week" : "Start week"}</button>}
                       {edit && owner && c.status === "scheduled" && !c.beta && <button className="portal-btn" onClick={() => act(c._id, "activate", false, true)}>Start as LIVE BETA</button>}
-                      {edit && owner && (c.status === "active" || c.status === "suspended") && <button className="portal-btn" onClick={() => openRules(c, true)}>Change rules</button>}
+                      {edit && owner && ["active", "suspended", "provisional", "in_review"].includes(c.status) && <button className="portal-btn" onClick={() => openRules(c, true)}>Change rules</button>}
                       {edit && owner && c.status === "active" && <button className="portal-btn" onClick={() => act(c._id, "suspend", true)}>Suspend</button>}
                       {edit && (c.status === "draft" || c.status === "scheduled" || (owner && c.status !== "approved" && c.status !== "cancelled")) &&
                         <button className="portal-btn portal-btn-danger" onClick={() => act(c._id, "cancel", true)}>Cancel</button>}

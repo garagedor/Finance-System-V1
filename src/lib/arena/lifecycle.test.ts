@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  approveResults, currentCompetition, diffEvents, freezeCompetition, freezeIfDue, liveSnapshot, openReview,
+  amendRules, approveResults, currentCompetition, diffEvents, freezeCompetition, freezeIfDue, liveSnapshot, openReview,
   phaseOf, reconcileCompetition, resultContentHash, reviewSnapshot, ruleVersionOf, windowOf,
 } from "./lifecycle.ts";
 import { ArenaAuthorizationError, ArenaStateError, amendActiveRules, rulesFor } from "./config-store.ts";
@@ -174,6 +174,48 @@ test("owner may approve before the review window with a reason (audited); not wi
   assert.ok(early, "early approval is audited");
   assert.equal(early!.reason, "Review finished");
   assert.equal(res.standings.find((s) => s.competitorId === ANN.id)!.prizePosition, 1);
+});
+
+test("owner 2026-12-14: rules can change after the week ends, until approval; the review is re-checked under them", async () => {
+  // Frozen (provisional) week: the review opens under the new rules.
+  const f = await running();
+  f.setNow("2026-11-02T06:00:00Z");
+  const frozen = await freezeCompetition(f.ctx, f.id, ADMIN);
+  assert.equal(frozen.result.results.find((r) => r.competitorId === CY.id)!.eligible, false);
+  const r1 = cloneRules((await rulesFor(f.config, f.id)).rules);
+  r1.eligibility.minQualifyingJobs = 8;
+  await assert.rejects(amendRules(f.ctx, f.id, r1, ADMIN, "x"), ArenaAuthorizationError);
+  await assert.rejects(amendRules(f.ctx, f.id, r1, OWNER, " "), /reason/);
+  const a1 = await amendRules(f.ctx, f.id, r1, OWNER, "Short week");
+  assert.equal(a1.snapshot, null, "nothing to re-check before the review opens");
+  const opened = await openReview(f.ctx, f.id, ADMIN);
+  assert.equal(opened.ruleVersionId, a1.ruleVersionId);
+  assert.equal(opened.result.results.find((r) => r.competitorId === CY.id)!.eligible, true);
+
+  // Week in review: changed again → re-checked at once; the old snapshot can no longer be approved.
+  const r2 = cloneRules(r1);
+  r2.scoring.methodology = "WEIGHTED_V0";
+  r2.scoring.closingRate.weight = 40;
+  r2.scoring.avgTicket.weight = 60;
+  const a2 = await amendRules(f.ctx, f.id, r2, OWNER, "60% ticket / 40% closing");
+  assert.ok(a2.snapshot);
+  const snap = (await reviewSnapshot(f.ctx, f.id))!;
+  assert.equal(snap._id, a2.snapshot);
+  assert.equal(snap.ruleVersionId, a2.ruleVersionId);
+  const ann = snap.result.results.find((r) => r.competitorId === ANN.id)!;
+  assert.ok(Math.abs(ann.score - (0.4 * ann.closingScore! + 0.6 * ann.avgScore!)) < 1e-9, "weighted 60/40 score");
+  assert.equal(f.lc.snapshots.docs.filter((d) => d.competitionId === f.id && d.kind === "reconciled").length, 2);
+  await assert.rejects(approveResults(f.ctx, f.id, OWNER, { snapshotId: opened._id, skipReviewWindowReason: "done" }), /changed since/);
+  const notices = f.config.store.notices.docs.filter((n) => n.competitionId === f.id).map((n) => n.message);
+  assert.deepEqual(notices, ["Short week", "60% ticket / 40% closing"]);
+  const amendAudits = f.config.store.audit.docs.filter((d) => d.action === "competition.rules.amend" && d.target === f.id);
+  assert.equal(amendAudits.length, 2);
+
+  // Approve right away (owner, with a reason), then the rules are locked for good.
+  const res = await approveResults(f.ctx, f.id, OWNER, { snapshotId: snap._id, skipReviewWindowReason: "Review finished" });
+  assert.equal((await f.config.store.competitions.findOne({ _id: f.id }))!.status, "approved");
+  assert.ok(res.standings.length > 0);
+  await assert.rejects(amendRules(f.ctx, f.id, r2, OWNER, "again"), /not approved yet/);
 });
 
 test("approved results are immutable: a second approval is refused and the record is unchanged", async () => {

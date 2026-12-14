@@ -368,9 +368,14 @@ export async function activateCompetition(ctx: StoreContext, id: string, by: str
 }
 
 /**
- * Exceptional mid-competition rule change. Owner only, written reason
- * required; creates a new rule version and a notice every participant sees.
+ * Exceptional rule change. Owner only, written reason required; creates a new
+ * rule version and a notice every participant sees. Allowed while the week runs
+ * AND (owner 2026-12-14) after it ended but before approval (frozen / in review):
+ * the owner may change a week's rules until the winners are approved. An approved
+ * week can never change. A week in review must be re-checked under the new rules
+ * before it can be approved (lifecycle.amendRules does that in one step).
  */
+export const AMENDABLE_STATUSES: readonly CompetitionStatus[] = ["active", "suspended", "provisional", "in_review"];
 export async function amendActiveRules(
   ctx: StoreContext,
   id: string,
@@ -382,8 +387,8 @@ export async function amendActiveRules(
   if (by !== s.ownerUserId) throw new ArenaAuthorizationError("only the owner can amend an active competition");
   if (!reason.trim()) throw new ArenaConfigError(["a reason is required for a mid-competition change"]);
   const c = await getCompetition(ctx, id);
-  if (c.status !== "active" && c.status !== "suspended")
-    throw new ArenaStateError(`only an active or suspended competition can be amended (is ${c.status})`);
+  if (!AMENDABLE_STATUSES.includes(c.status))
+    throw new ArenaStateError(`only a week that is not approved yet can be amended (is ${c.status})`);
   await validate(ctx, rules);
   const before = await ctx.store.ruleVersions.findOne({ _id: c.ruleVersionId });
   if (before && rules.timezone !== before.rules.timezone)

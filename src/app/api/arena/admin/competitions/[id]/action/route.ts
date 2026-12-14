@@ -1,6 +1,7 @@
 // POST { action, reason?, rules? }: move a competition through its lifecycle.
 // schedule and cancel-before-start are open to rule editors; activate, amend,
-// suspend and cancel-after-start are owner-only inside the store.
+// suspend and cancel-after-start are owner-only inside the store. amend works until the
+// winners are approved (a week in review is re-checked under the new rules at once).
 // Lifecycle (lifecycle.ts): freeze (only after Sunday ends), open_review,
 // reconcile. activate { beta: true } starts the week as a LIVE BETA test week
 // (owner only; never approvable as official). freeze_now_dev is owner-only AND refused unless ARENA_DEV_STACK=1.
@@ -10,11 +11,11 @@
 // approved week and log late corrections (never changes the approved result).
 import { arenaRoute, body, str, BadRequest } from "../../../_lib";
 import {
-  activateCompetition, amendActiveRules, cancelCompetition, scheduleCompetition, suspendCompetition,
+  activateCompetition, cancelCompetition, scheduleCompetition, suspendCompetition,
 } from "@/lib/arena/config-store";
 import type { ArenaRules } from "@/lib/arena/types";
 import {
-  checkLateCorrections, decideLateChanges, freezeCompetition, openReview, reconcileCompetition, type LateChoice,
+  amendRules, checkLateCorrections, decideLateChanges, freezeCompetition, openReview, reconcileCompetition, type LateChoice,
 } from "@/lib/arena/lifecycle";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +50,7 @@ export async function POST(req: Request, p: P) {
       }
       case "amend":
         if (!b.rules || typeof b.rules !== "object") throw new BadRequest("rules are required");
-        return amendActiveRules(ctx.config, id, b.rules as ArenaRules, by, str(b.reason, "reason"));
+        return amendRules(ctx.lifecycle, id, b.rules as ArenaRules, by, str(b.reason, "reason"));
       default: throw new BadRequest("unknown action");
     }
     return { ok: true };

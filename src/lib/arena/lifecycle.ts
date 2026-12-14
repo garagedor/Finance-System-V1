@@ -31,11 +31,12 @@
  * entries or any CRM/finance write: the approved record is the end of the line.
  */
 import { createHash } from "node:crypto";
-import type { AccountInput, AccountState, CompetitionResult, CompetitorResult } from "./types";
+import type { AccountInput, AccountState, ArenaRules, CompetitionResult, CompetitorResult } from "./types";
 import { accountApprovalProblems, accountBlockers, type AccountMode } from "./accounts";
 import { SCORE_SCALE } from "./engine";
 import type { ArenaEvent, CompetitionPhase } from "./tech-api-contract";
 import {
+  amendActiveRules,
   ArenaAuthorizationError,
   ArenaStateError,
   assertMayApprove,
@@ -709,6 +710,21 @@ export async function openReview(ctx: LifecycleContext, id: string, by: string):
   await audit(ctx, "competition.review.open", id, by, null, "provisional", "in_review");
   await writeEvents(ctx, id, at, phaseEvents(snap.result, "in_review", at));
   return snap;
+}
+
+/**
+ * Owner rule change from the Control Center (owner 2026-12-14: "approve whenever I want").
+ * Running week → the next live read uses the new rules. Frozen week → the review opens
+ * under the new rules. Week in review → re-checked under the new rules right away, so the
+ * snapshot the owner approves was computed with them (approval refuses anything else).
+ */
+export async function amendRules(
+  ctx: LifecycleContext, id: string, rules: ArenaRules, by: string, reason: string,
+): Promise<{ ruleVersionId: string; snapshot: string | null }> {
+  const { ruleVersion } = await amendActiveRules(ctx.config, id, rules, by, reason);
+  const c = await getCompetitionDoc(ctx, id);
+  const snapshot = c.status === "in_review" ? (await reconcileSnapshot(ctx, c, ruleVersion, by))._id : null;
+  return { ruleVersionId: ruleVersion._id, snapshot };
 }
 
 /** Re-check the CRM data during review (late Sunday entries, corrections). */
