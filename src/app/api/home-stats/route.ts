@@ -171,7 +171,7 @@ export async function GET(req: NextRequest) {
                                 count: { $sum: 1 },
                                 // Match Balance Report's avgTicket: sum of
                                 // totalProfit across non-X-close jobs, divided
-                                // by ALL assigned jobs (X-close still in count).
+                                // by assigned jobs minus OOA (X-close still in count).
                                 sumProfitExclXClose: {
                                     $sum: {
                                         $cond: [{ $ne: ['$_srcStatus', 'X close'] }, '$valTotalProfit', 0]
@@ -179,15 +179,22 @@ export async function GET(req: NextRequest) {
                                 },
                                 closedCount: {
                                     $sum: { $cond: [{ $eq: ['$_srcStatus', 'Closed'] }, 1, 0] }
+                                },
+                                // OOA (out of area) is shown but kept out of
+                                // Avg Ticket and Closed % — owner 2026-12-20,
+                                // same rule as the Statistics page.
+                                ooaCount: {
+                                    $sum: { $cond: [{ $eq: ['$_srcStatus', 'OOA'] }, 1, 0] }
                                 }
                             },
                         },
                         {
                             $project: {
                                 tech: '$_id',
-                                avgTicket: { $cond: [{ $gt: ['$count', 0] }, { $divide: ['$sumProfitExclXClose', '$count'] }, 0] },
-                                closedPct: { $cond: [{ $gt: ['$count', 0] }, { $multiply: [{ $divide: ['$closedCount', '$count'] }, 100] }, 0] },
-                                count: 1
+                                avgTicket: { $cond: [{ $gt: [{ $subtract: ['$count', '$ooaCount'] }, 0] }, { $divide: ['$sumProfitExclXClose', { $subtract: ['$count', '$ooaCount'] }] }, 0] },
+                                closedPct: { $cond: [{ $gt: [{ $subtract: ['$count', '$ooaCount'] }, 0] }, { $multiply: [{ $divide: ['$closedCount', { $subtract: ['$count', '$ooaCount'] }] }, 100] }, 0] },
+                                count: 1,
+                                ooaCount: 1
                             }
                         }
                     ],
@@ -199,7 +206,7 @@ export async function GET(req: NextRequest) {
                                 count: { $sum: 1 },
                                 // Match Balance Report's avgTicket: sum of
                                 // totalProfit across non-X-close jobs, divided
-                                // by ALL assigned jobs (X-close still in count).
+                                // by assigned jobs minus OOA (X-close still in count).
                                 sumProfitExclXClose: {
                                     $sum: {
                                         $cond: [{ $ne: ['$_srcStatus', 'X close'] }, '$valTotalProfit', 0]
@@ -207,15 +214,22 @@ export async function GET(req: NextRequest) {
                                 },
                                 closedCount: {
                                     $sum: { $cond: [{ $eq: ['$_srcStatus', 'Closed'] }, 1, 0] }
+                                },
+                                // OOA (out of area) is shown but kept out of
+                                // Avg Ticket and Closed % — owner 2026-12-20,
+                                // same rule as the Statistics page.
+                                ooaCount: {
+                                    $sum: { $cond: [{ $eq: ['$_srcStatus', 'OOA'] }, 1, 0] }
                                 }
                             },
                         },
                         {
                             $project: {
                                 location: '$_id',
-                                avgTicket: { $cond: [{ $gt: ['$count', 0] }, { $divide: ['$sumProfitExclXClose', '$count'] }, 0] },
-                                closedPct: { $cond: [{ $gt: ['$count', 0] }, { $multiply: [{ $divide: ['$closedCount', '$count'] }, 100] }, 0] },
-                                count: 1
+                                avgTicket: { $cond: [{ $gt: [{ $subtract: ['$count', '$ooaCount'] }, 0] }, { $divide: ['$sumProfitExclXClose', { $subtract: ['$count', '$ooaCount'] }] }, 0] },
+                                closedPct: { $cond: [{ $gt: [{ $subtract: ['$count', '$ooaCount'] }, 0] }, { $multiply: [{ $divide: ['$closedCount', { $subtract: ['$count', '$ooaCount'] }] }, 100] }, 0] },
+                                count: 1,
+                                ooaCount: 1
                             }
                         }
                     ],

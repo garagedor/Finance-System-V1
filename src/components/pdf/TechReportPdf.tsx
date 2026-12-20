@@ -153,8 +153,8 @@ export function TechReportPages({ data }: { data: PdfReportData }) {
                     {/* KPI strip — same 4 cards the CRM exposes by default */}
                     <SectionHeader kicker="Performance" title="Range Overview" />
                     <KpiGrid>
-                        <KpiCard label="Assigned Jobs"  value={fmtInt(stats.assignedJobs)}       accent="indigo" />
-                        <KpiCard label="Avg Ticket"     value={fmtCurrency(stats.avgTicket)}     accent="cyan" />
+                        <KpiCard label="Assigned Jobs"  value={stats.ooaJobs ? `${fmtInt(stats.assignedJobs)} · ${fmtInt(stats.ooaJobs)} OOA` : fmtInt(stats.assignedJobs)} accent="indigo" />
+                        <KpiCard label={stats.ooaJobs ? "Avg Ticket (excl. OOA)" : "Avg Ticket"} value={fmtCurrency(stats.avgTicket)} accent="cyan" />
                         <KpiCard label="Job Profit"     value={fmtCurrency(stats.jobProfit)}     accent="emerald" />
                         <KpiCard label="Avg Closed Job" value={fmtCurrency(stats.avgClosedJob)}  accent="violet" />
                     </KpiGrid>

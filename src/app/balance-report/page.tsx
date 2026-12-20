@@ -65,6 +65,8 @@ type ApiResponse = {
     profit: number;
     avgTicket: number;
     avgClosedJob: number;
+    /** OOA jobs within `assigned` — not counted in avgTicket (owner 2026-12-20). */
+    ooa?: number;
   };
   statusStats: StatusRow[];
   locationVsTech: { locationShare: number; techShare: number; diff: number };
@@ -1117,8 +1119,8 @@ export default function BalanceReportPage() {
           </div>
 
           <section className="bp-kpi-strip stagger">
-            {kpiVisibility.assignedJobs && <BpKpi label="Assigned Jobs"  value={String(totals.assigned)}             icon={<FiBriefcase size={14} />}   accent="indigo" />}
-            {kpiVisibility.avgTicket    && <BpKpi label="Avg Ticket"     value={formatCurrency(totals.avgTicket)}    icon={<FiPercent size={14} />}     accent="cyan" />}
+            {kpiVisibility.assignedJobs && <BpKpi label="Assigned Jobs"  value={totals.ooa ? `${totals.assigned} · ${totals.ooa} OOA` : String(totals.assigned)} icon={<FiBriefcase size={14} />}   accent="indigo" />}
+            {kpiVisibility.avgTicket    && <BpKpi label={totals.ooa ? 'Avg Ticket (excl. OOA)' : 'Avg Ticket'} value={formatCurrency(totals.avgTicket)}    icon={<FiPercent size={14} />}     accent="cyan" />}
             {kpiVisibility.jobProfit    && <BpKpi label="Job Profit"     value={formatCurrency(totals.profit)}       icon={<FiTrendingUp size={14} />}  accent="emerald" />}
             {kpiVisibility.avgClosedJob && <BpKpi label="Avg Closed Job" value={formatCurrency(totals.avgClosedJob)} icon={<FiCheckCircle size={14} />} accent="violet" />}
           </section>

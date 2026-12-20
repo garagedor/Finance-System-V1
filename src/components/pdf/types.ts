@@ -56,6 +56,8 @@ export type PdfTotals = {
 // — mirror the dashboard's `totals` block + status pie.
 export type PdfReportStats = {
     assignedJobs: number;       // all jobs in range
+    /** OOA jobs within assignedJobs — not counted in avgTicket. */
+    ooaJobs?: number;
     jobProfit: number;          // Σ totalProfit across non-X-close jobs
     avgTicket: number;          // jobProfit / assignedJobs
     avgClosedJob: number;       // mean totalProfit for status='Closed' jobs

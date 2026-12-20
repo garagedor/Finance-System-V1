@@ -244,7 +244,10 @@ export async function computeBalanceReport(opts: {
     const profit = rows
       .filter((r) => r.status !== 'X close')
       .reduce((sum, r) => sum + toNumber(r.totalProfit || 0), 0);
-    const avgTicket = assigned ? toNumber(profit) / assigned : 0;
+    // OOA (out of area) jobs stay in Assigned but are kept out of Avg Ticket —
+    // owner 2026-12-20, same rule as Statistics and the dashboard.
+    const ooa = rows.filter((r) => r.status === 'OOA').length;
+    const avgTicket = assigned - ooa > 0 ? toNumber(profit) / (assigned - ooa) : 0;
     const closedRows = rows.filter((r) => (r.status || '') === 'Closed');
     const avgClosedJob = closedRows.length
       ? closedRows.reduce((sum, r) => sum + toNumber(r.totalProfit || 0), 0) / closedRows.length
@@ -285,7 +288,8 @@ export async function computeBalanceReport(opts: {
         assigned: toNumber(assigned),
         profit: toNumber(profit),
         avgTicket: toNumber(avgTicket),
-        avgClosedJob: toNumber(avgClosedJob)
+        avgClosedJob: toNumber(avgClosedJob),
+        ooa: toNumber(ooa),
       },
       statusStats,
       locationVsTech: {

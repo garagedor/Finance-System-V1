@@ -16,8 +16,8 @@ import { formatCurrency } from '../utils/jobUtils';
 
 type DashboardData = {
   jobsByLocation: Array<{ _id: string; count: number }>;
-  techStats: Array<{ tech: string; avgTicket: number; closedPct: number; count: number }>;
-  locationStats: Array<{ location: string; avgTicket: number; closedPct: number; count: number }>;
+  techStats: Array<{ tech: string; avgTicket: number; closedPct: number; count: number; ooaCount?: number }>;
+  locationStats: Array<{ location: string; avgTicket: number; closedPct: number; count: number; ooaCount?: number }>;
   companyPenaltyLoss: Array<{ _id: string; totalPenaltyLoss: number; count?: number }>;
   companyNetProfit: Array<{ _id: string; totalNetProfit: number; count?: number }>;
   totalCompanyParts: Array<{ _id: string; totalParts: number; count?: number }>;
@@ -607,8 +607,9 @@ function LeaderboardCard({
                       {item[keyProp]}
                     </span>
                     {typeof item.count === 'number' && (
-                      <span className="flex-shrink-0 text-[11px] font-medium tabular-nums text-[var(--ds-ink-2)]">
-                        {item.count} {item.count === 1 ? 'job' : 'jobs'}
+                      <span className="flex-shrink-0 text-[11px] font-medium tabular-nums text-[var(--ds-ink-2)]"
+                        title={item.ooaCount ? `${item.ooaCount} OOA (out of area) — shown, but not counted in Avg Ticket or Closed %` : undefined}>
+                        {item.count} {item.count === 1 ? 'job' : 'jobs'}{item.ooaCount ? ` · ${item.ooaCount} OOA` : ''}
                       </span>
                     )}
                     <span className={`flex-shrink-0 text-[13px] font-bold tabular-nums ${valueColor}`}>

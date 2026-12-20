@@ -248,6 +248,7 @@ async function buildReportData(
     let jobProfitSum = 0;       // Σ totalProfit across non-X-close jobs
     let closedCount = 0;
     let closedProfitSum = 0;
+    let ooaJobs = 0;            // shown, but not in Avg Ticket (owner 2026-12-20)
     const statusMap = new Map<string, number>();
 
     allJobs.forEach((job: any) => {
@@ -260,6 +261,7 @@ async function buildReportData(
         const calc = calcJobBalances(job, techPct, locationPct);
         const profit = toNumber(calc.totalProfit);
 
+        if (status === 'OOA') ooaJobs += 1;
         if (status !== 'X close') jobProfitSum += profit;
         if (status === 'Closed') {
             closedCount += 1;
@@ -270,7 +272,8 @@ async function buildReportData(
     const stats: PdfReportStats = {
         assignedJobs,
         jobProfit: jobProfitSum,
-        avgTicket: assignedJobs > 0 ? jobProfitSum / assignedJobs : 0,
+        avgTicket: assignedJobs - ooaJobs > 0 ? jobProfitSum / (assignedJobs - ooaJobs) : 0,
+        ooaJobs,
         avgClosedJob: closedCount > 0 ? closedProfitSum / closedCount : 0,
         // Sort statuses by count desc so the legend reads like the
         // dashboard's pie tooltip — biggest slice first.
