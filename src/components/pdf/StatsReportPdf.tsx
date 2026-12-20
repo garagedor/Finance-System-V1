@@ -97,11 +97,13 @@ export function StatsReportPdf({
           <SectionHeader kicker="Analytics" title="Summary" />
           <KpiGrid>
             <KpiCard label="Total Jobs" value={fmtInt(sum.count)} accent="indigo" />
-            <KpiCard label="Closed Ratio" value={fmtPct(sum.closedRatio * 100)} accent="cyan" />
+            {/* OOA is shown but kept out of Avg Ticket / Avg w/o Penalty / Closed Ratio (owner 2026-12-20). */}
+            <KpiCard label="OOA · not in Avg / CR" value={`${fmtInt(sum.ooaCount ?? 0)} · ${fmtPct((sum.ooaRatio ?? 0) * 100)}`} accent="amber" />
+            <KpiCard label="Closed Ratio (excl. OOA)" value={fmtPct(sum.closedRatio * 100)} accent="cyan" />
             <KpiCard label="Jobs Profit" value={fmtCurrency(sum.jobsProfit)} accent="emerald" tone={sum.jobsProfit >= 0 ? "pos" : "neg"} />
             <KpiCard label="Avg Closed Ticket" value={fmtCurrency(sum.avgClosedTicket)} accent="violet" />
-            <KpiCard label="Avg Ticket" value={fmtCurrency(sum.avgTicket)} accent="amber" />
-            <KpiCard label="Avg w/o Penalty" value={fmtCurrency(sum.avgTicketWithoutPenalty)} accent="cyan" />
+            <KpiCard label="Avg Ticket (excl. OOA)" value={fmtCurrency(sum.avgTicket)} accent="amber" />
+            <KpiCard label="Avg w/o Penalty (excl. OOA)" value={fmtCurrency(sum.avgTicketWithoutPenalty)} accent="cyan" />
             <KpiCard label="Total Sales" value={fmtCurrency(sum.totalAmount)} accent="indigo" />
             <KpiCard label="Total Collected" value={fmtCurrency(sum.totalPaid)} accent="emerald" />
             <KpiCard label="Total Profit" value={fmtCurrency(sum.totalProfit)} accent="violet" tone={sum.totalProfit >= 0 ? "pos" : "neg"} />

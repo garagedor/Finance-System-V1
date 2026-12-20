@@ -25,6 +25,8 @@ interface Summary {
   avgTicketWithoutPenalty: number;
   avgClosedTicket: number;
   closedRatio: number;
+  ooaCount: number;
+  ooaRatio: number;
 }
 interface StatsResponse { summary: Summary }
 
@@ -39,14 +41,16 @@ interface SideFilters {
 type Fmt = 'money' | 'pct' | 'num';
 const METRICS: { key: keyof Summary; label: string; fmt: Fmt }[] = [
   { key: 'count', label: 'Jobs', fmt: 'num' },
-  { key: 'closedRatio', label: 'Closed ratio', fmt: 'pct' },
+  { key: 'ooaCount', label: 'OOA jobs', fmt: 'num' },
+  { key: 'ooaRatio', label: 'OOA %', fmt: 'pct' },
+  { key: 'closedRatio', label: 'Closed ratio (excl. OOA)', fmt: 'pct' },
   { key: 'jobsProfit', label: 'Jobs profit', fmt: 'money' },
   { key: 'totalProfit', label: 'Total profit', fmt: 'money' },
   { key: 'totalPaid', label: 'Total collected', fmt: 'money' },
   { key: 'totalAmount', label: 'Total sales', fmt: 'money' },
   { key: 'avgClosedTicket', label: 'Avg closed ticket', fmt: 'money' },
-  { key: 'avgTicket', label: 'Avg ticket', fmt: 'money' },
-  { key: 'avgTicketWithoutPenalty', label: 'Avg w/o penalty', fmt: 'money' },
+  { key: 'avgTicket', label: 'Avg ticket (excl. OOA)', fmt: 'money' },
+  { key: 'avgTicketWithoutPenalty', label: 'Avg w/o penalty (excl. OOA)', fmt: 'money' },
 ];
 
 const fmtDate = (d: Date) => d.toISOString().slice(0, 10);

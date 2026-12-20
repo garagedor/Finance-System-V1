@@ -29,7 +29,9 @@ const PCT = '0.0%;(0.0%);"-"';
 const COUNT = '0;-0;"-"';
 const ROW_H = 22.5;
 
-const HEADS = ['Jobs', 'Closed', 'X close', 'Closed %', 'Closed + X close %', 'Total Paid', 'Total Profit',
+// "OOA" (out of area) is shown next to Jobs but kept OUT of every ratio and
+// average: they divide by (Jobs − OOA). Owner 2026-12-20.
+const HEADS = ['Jobs', 'OOA', 'Closed', 'X close', 'Closed %', 'Closed + X close %', 'Total Paid', 'Total Profit',
   'Profit w/o Penalty', 'Jobs Profit', 'Avg Ticket', 'Avg w/o Penalty', 'Avg Closed Job'];
 
 const fill = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -41,23 +43,26 @@ const usDate = (iso: string) => {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const count = (s: StatsResult, status: string) => s.byStatus.find((x) => x.key === status)?.count ?? 0;
 
-/** The seven pulled numbers for one row; everything else is a formula. */
-type Inputs = { jobs: number; closed: number; xclose: number; paid: number; profit: number; profitNoPenalty: number; jobsProfit: number };
+/** The eight pulled numbers for one row; everything else is a formula. */
+type Inputs = { jobs: number; ooa: number; closed: number; xclose: number; paid: number; profit: number; profitNoPenalty: number; jobsProfit: number };
 const inputsOf = (s: StatsResult): Inputs => ({
   jobs: s.summary.count,
+  ooa: count(s, 'OOA'),
   closed: count(s, 'Closed'),
   xclose: count(s, 'X close'),
   paid: r2(s.summary.totalPaid),
   profit: r2(s.summary.totalProfit),
-  profitNoPenalty: r2(s.summary.avgTicketWithoutPenalty * s.summary.count),
+  // Taken straight from the API — no longer derivable as avg × count, since
+  // the average now divides by jobs without OOA.
+  profitNoPenalty: r2(s.summary.profitClosedOnly ?? s.summary.avgTicketWithoutPenalty * s.summary.count),
   jobsProfit: r2(s.summary.jobsProfit),
 });
 const addInputs = (a: Inputs, b: Inputs): Inputs => ({
-  jobs: a.jobs + b.jobs, closed: a.closed + b.closed, xclose: a.xclose + b.xclose,
+  jobs: a.jobs + b.jobs, ooa: a.ooa + b.ooa, closed: a.closed + b.closed, xclose: a.xclose + b.xclose,
   paid: r2(a.paid + b.paid), profit: r2(a.profit + b.profit),
   profitNoPenalty: r2(a.profitNoPenalty + b.profitNoPenalty), jobsProfit: r2(a.jobsProfit + b.jobsProfit),
 });
-const ZERO: Inputs = { jobs: 0, closed: 0, xclose: 0, paid: 0, profit: 0, profitNoPenalty: 0, jobsProfit: 0 };
+const ZERO: Inputs = { jobs: 0, ooa: 0, closed: 0, xclose: 0, paid: 0, profit: 0, profitNoPenalty: 0, jobsProfit: 0 };
 const div = (a: number, b: number) => (b ? a / b : 0);
 
 function sheetName(wb: ExcelJS.Workbook, raw: string): string {
@@ -97,34 +102,39 @@ function statsRow(
   ws: ExcelJS.Worksheet, row: number, off: number, labels: string[], v: Inputs,
   opts: { total?: 'sub' | 'grand'; sums?: string; size?: number } = {},
 ) {
-  const col = (i: number) => ws.getColumn(off + i).letter; // i: 1 = Jobs … 12 = Avg Closed Job
+  // Column positions (1-based after the label columns), in HEADS order.
+  const C = { jobs: 1, ooa: 2, closed: 3, xclose: 4, closedPct: 5, cxPct: 6, paid: 7, profit: 8, profitNoPen: 9, jobsProfit: 10, avg: 11, avgNoPen: 12, avgClosed: 13 } as const;
+  const col = (i: number) => ws.getColumn(off + i).letter;
   const L = (i: number) => `${col(i)}${row}`;
   const size = opts.size ?? 11;
   labels.forEach((t, i) => (ws.getCell(row, i + 1).value = t));
 
-  const pulled: Array<[number, number]> = [[1, v.jobs], [2, v.closed], [3, v.xclose], [6, v.paid], [7, v.profit], [8, v.profitNoPenalty], [9, v.jobsProfit]];
+  const pulled: Array<[number, number]> = [[C.jobs, v.jobs], [C.ooa, v.ooa], [C.closed, v.closed], [C.xclose, v.xclose], [C.paid, v.paid], [C.profit, v.profit], [C.profitNoPen, v.profitNoPenalty], [C.jobsProfit, v.jobsProfit]];
   for (const [i, val] of pulled) {
     const c = ws.getCell(row, off + i);
     c.value = opts.sums ? { formula: opts.sums.replace(/#/g, col(i)), result: val } : val;
   }
   const f = (i: number, formula: string, result: number) => (ws.getCell(row, off + i).value = { formula, result });
-  f(4, `IF(${L(1)}=0,0,${L(2)}/${L(1)})`, div(v.closed, v.jobs));
-  f(5, `IF(${L(1)}=0,0,(${L(2)}+${L(3)})/${L(1)})`, div(v.closed + v.xclose, v.jobs));
-  f(10, `IF(${L(1)}=0,0,${L(7)}/${L(1)})`, div(v.profit, v.jobs));
-  f(11, `IF(${L(1)}=0,0,${L(8)}/${L(1)})`, div(v.profitNoPenalty, v.jobs));
-  f(12, `IF(${L(2)}=0,0,${L(9)}/${L(2)})`, div(v.jobsProfit, v.closed));
+  const base = `(${L(C.jobs)}-${L(C.ooa)})`; // jobs without OOA
+  const n = v.jobs - v.ooa;
+  f(C.closedPct, `IF(${base}=0,0,${L(C.closed)}/${base})`, div(v.closed, n));
+  f(C.cxPct, `IF(${base}=0,0,(${L(C.closed)}+${L(C.xclose)})/${base})`, div(v.closed + v.xclose, n));
+  f(C.avg, `IF(${base}=0,0,${L(C.profit)}/${base})`, div(v.profit, n));
+  f(C.avgNoPen, `IF(${base}=0,0,${L(C.profitNoPen)}/${base})`, div(v.profitNoPenalty, n));
+  f(C.avgClosed, `IF(${L(C.closed)}=0,0,${L(C.jobsProfit)}/${L(C.closed)})`, div(v.jobsProfit, v.closed));
 
-  const last = off + 12;
+  const last = off + C.avgClosed;
+  const pulledCols: number[] = [C.jobs, C.ooa, C.closed, C.xclose, C.paid, C.profit, C.profitNoPen, C.jobsProfit];
   for (let c = 1; c <= last; c++) {
     const cell = ws.getCell(row, c);
     const i = c - off;
-    const isPulled = !opts.total && [1, 2, 3, 6, 7, 8, 9].includes(i);
+    const isPulled = !opts.total && pulledCols.includes(i);
     cell.font = { name: FONT, size, bold: !!opts.total, color: isPulled ? { argb: BLUE } : undefined };
     cell.alignment = center;
     cell.border = { bottom: { style: 'thin', color: { argb: LINE } } };
     if (opts.total) cell.fill = fill(opts.total === 'grand' ? GRAND : TOTAL);
-    if (i === 4 || i === 5) cell.numFmt = PCT;
-    if (i >= 6) cell.numFmt = MONEY;
+    if (i === C.closedPct || i === C.cxPct) cell.numFmt = PCT;
+    if (i >= C.paid) cell.numFmt = MONEY;
   }
   ws.getRow(row).height = ROW_H;
 }
@@ -159,7 +169,7 @@ export async function buildProviderStatsWorkbook(input: ProviderStatsInput): Pro
 
   // ── Overview ───────────────────────────────────────────────────────────────
   const ov = wb.addWorksheet('Overview', { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
-  title(ov, `Providers — Statistics (${providers.length})`, sub, 13, 4, 18);
+  title(ov, `Providers — Statistics (${providers.length})`, sub, 14, 4, 18);
   header(ov, 5, ['Provider', ...HEADS]);
   let grand = ZERO;
   providers.forEach((p, i) => {
@@ -171,14 +181,14 @@ export async function buildProviderStatsWorkbook(input: ProviderStatsInput): Pro
   const ovTotal = 6 + providers.length;
   statsRow(ov, ovTotal, 1, [`All ${providers.length} providers`], grand, { total: 'sub', sums: `SUM(#6:#${ovTotal - 1})`, size: 12 });
   ov.getRow(ovTotal).height = 40.5;
-  box(ov, 1, ovTotal, 13);
+  box(ov, 1, ovTotal, 14);
   widths(ov, [23.6]);
 
   // ── Grouped tables ─────────────────────────────────────────────────────────
   type Item = { provider: string; location: string; stats: StatsResult };
   const grouped = (name: string, heading: string, groups: Array<{ label: string; items: Item[] }>) => {
     const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 2, ySplit: 4, zoomScale: 85 }] });
-    title(ws, heading, sub, 14, 3, 14);
+    title(ws, heading, sub, 15, 3, 14);
     header(ws, 4, ['Provider', 'Location', ...HEADS]);
     let row = 5;
     const subRows: number[] = [];
@@ -199,7 +209,7 @@ export async function buildProviderStatsWorkbook(input: ProviderStatsInput): Pro
       row = last + 2;
     }
     statsRow(ws, row, 2, ['Grand total', ''], all, { total: 'grand', sums: subRows.map((r) => `#${r}`).join('+') });
-    widths(ws, [26.1, 19.8], 13);
+    widths(ws, [26.1, 19.8], 13, 15);
   };
 
   grouped('By Provider & Location', 'Every provider, each location',
@@ -219,7 +229,7 @@ export async function buildProviderStatsWorkbook(input: ProviderStatsInput): Pro
   // ── One tab per provider ───────────────────────────────────────────────────
   for (const p of providers) {
     const ws = wb.addWorksheet(sheetName(wb, p.name), { views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }] });
-    title(ws, `${p.name} — Statistics by Location`, `Provider: ${p.name} · ${sub}`, 13, 3, 14);
+    title(ws, `${p.name} — Statistics by Location`, `Provider: ${p.name} · ${sub}`, 14, 3, 14);
     header(ws, 4, ['Location', ...HEADS]);
     const first = 6;
     const last = first + p.byLoc.length - 1;

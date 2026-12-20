@@ -39,6 +39,17 @@ export interface StatsResult {
     avgTicketWithoutPenalty: number;
     avgClosedTicket: number;
     closedRatio: number;
+    /** Out-of-area jobs (status "OOA"). Shown, but kept OUT of the averages and
+     *  the closed ratio (owner 2026-12-20): an OOA lead is not a job we could
+     *  close, so counting it only drags Avg Ticket and CR down. */
+    ooaCount: number;
+    /** OOA as a share of ALL jobs matching the filters. */
+    ooaRatio: number;
+    /** Jobs minus OOA — the denominator of Avg Ticket, Avg w/o Penalty and
+     *  Closed Ratio. */
+    countExOoa: number;
+    /** Profit of Closed-only jobs (the Avg w/o Penalty numerator). */
+    profitClosedOnly: number;
   };
   byTech: StatRow[];
   byLocation: StatRow[];
@@ -150,6 +161,7 @@ export async function computeStats(q: StatsQuery): Promise<StatsResult> {
             totalAmount: { $sum: '$valTotalAmount' },
             totalPaid: { $sum: toNumberAgg('$totalPaid') },
             closedCount: { $sum: { $cond: [{ $eq: ['$_srcStatus', 'Closed'] }, 1, 0] } },
+            ooaCount: { $sum: { $cond: [{ $eq: ['$_srcStatus', 'OOA'] }, 1, 0] } },
             profitClosedOrXClose: {
               $sum: {
                 $cond: [
@@ -213,6 +225,9 @@ export async function computeStats(q: StatsQuery): Promise<StatsResult> {
   const profitClosedOrXClose = summaryDoc.profitClosedOrXClose || 0;
   const profitClosedOnly = summaryDoc.profitClosedOnly || 0;
   const jobsProfit = summaryDoc.jobsProfit || 0;
+  const ooaCount = summaryDoc.ooaCount || 0;
+  // OOA jobs never close and carry no profit, so only the DENOMINATOR moves.
+  const countExOoa = Math.max(0, count - ooaCount);
 
   const mapRow = (r: { _id?: unknown; count?: number; totalAmount?: number; totalPaid?: number }): StatRow => ({
     key: (r._id as string) ?? '',
@@ -228,10 +243,14 @@ export async function computeStats(q: StatsQuery): Promise<StatsResult> {
       totalPaid,
       totalProfit: profitClosedOrXClose,
       jobsProfit,
-      avgTicket: count ? profitClosedOrXClose / count : 0,
-      avgTicketWithoutPenalty: count ? profitClosedOnly / count : 0,
+      avgTicket: countExOoa ? profitClosedOrXClose / countExOoa : 0,
+      avgTicketWithoutPenalty: countExOoa ? profitClosedOnly / countExOoa : 0,
       avgClosedTicket: closedCount ? jobsProfit / closedCount : 0,
-      closedRatio: count ? closedCount / count : 0,
+      closedRatio: countExOoa ? closedCount / countExOoa : 0,
+      ooaCount,
+      ooaRatio: count ? ooaCount / count : 0,
+      countExOoa,
+      profitClosedOnly,
     },
     byTech: (result?.byTech || []).map(mapRow),
     byLocation: (result?.byLocation || []).map(mapRow),

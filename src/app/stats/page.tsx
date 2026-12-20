@@ -37,6 +37,10 @@ type StatsResponse = {
     avgTicketWithoutPenalty: number;
     avgClosedTicket: number;
     closedRatio: number;
+    /** OOA jobs — shown, but not in the averages or the closed ratio. */
+    ooaCount?: number;
+    ooaRatio?: number;
+    countExOoa?: number;
   };
   byLocation: StatRow[];
   byStatus: StatusRow[];
@@ -524,17 +528,28 @@ export default function StatsPage() {
               <div className="metric-value">{formatCurrency(stats.summary.avgClosedTicket)}</div>
             </div>
             <div className="metric-card">
-              <div className="muted small">Avg Ticket</div>
+              <div className="muted small" title="Profit of Closed + X close jobs ÷ jobs, NOT counting OOA">Avg Ticket</div>
               <div className="metric-value">{formatCurrency(stats.summary.avgTicket)}</div>
             </div>
             <div className="metric-card">
-              <div className="muted small">Avg w/o Penalty</div>
+              <div className="muted small" title="Profit of Closed jobs ÷ jobs, NOT counting OOA">Avg w/o Penalty</div>
               <div className="metric-value">{formatCurrency(stats.summary.avgTicketWithoutPenalty)}</div>
             </div>
             <div className="metric-card">
-              <div className="muted small">Closed Ratio</div>
+              <div className="muted small" title="Closed jobs ÷ jobs, NOT counting OOA">Closed Ratio</div>
               <div className="metric-value">
                 {Math.round((stats.summary.closedRatio || 0) * 100)}%
+              </div>
+            </div>
+            {/* OOA (out of area) — visible, but kept out of Avg Ticket, Avg w/o
+                Penalty and Closed Ratio (owner 2026-12-20). */}
+            <div className="metric-card">
+              <div className="muted small" title="Out-of-area jobs. Not counted in Avg Ticket, Avg w/o Penalty or Closed Ratio.">
+                OOA
+              </div>
+              <div className="metric-value">{(stats.summary.ooaCount ?? 0).toLocaleString()}</div>
+              <div className="muted small">
+                {((stats.summary.ooaRatio ?? 0) * 100).toFixed(1)}% of {(stats.summary.count || 0).toLocaleString()} jobs · not in Avg / CR
               </div>
             </div>
             <div className="metric-card metric-card-feature">
