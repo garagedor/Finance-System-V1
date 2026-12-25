@@ -57,7 +57,7 @@ export type PendingChange = {
 
 export type VerificationSummary = {
   total: number; dailyCurrent: number; neverDaily: number; dailyStale: number;
-  weeklyCurrent: number; weeklyStale: number; remaining: number;
+  weeklyCurrent: number; weeklyStale: number; remaining: number; corrected: number;
   changedBy: Record<string, number>; bulkEligible: number | null; reconciled: number;
 };
 

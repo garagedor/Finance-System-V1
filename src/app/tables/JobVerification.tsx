@@ -10,7 +10,7 @@
 //   amber clock  changed after verify  neutral dot   not verified
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { FiCheck, FiCircle, FiClock, FiLoader, FiShield, FiX } from 'react-icons/fi';
+import { FiCheck, FiCircle, FiClock, FiEdit3, FiLoader, FiShield, FiX } from 'react-icons/fi';
 import type { JobRow } from '@/types/job';
 import type { UseJobDataReturn, VerificationSummary } from '@/app/utils/useJobData';
 import { getRowId } from '@/app/utils/jobUtils';
@@ -23,6 +23,10 @@ type View = {
   weekly: { rev: number; by: string | null; at: string | null; current: boolean; legacy: boolean } | null;
   changesSinceDaily: number;
   changesSinceWeekly: number;
+  correction: {
+    count: number; at: string | null; by: string | null; source: string; pending: boolean;
+    changes: Array<{ field: string; label: string; financial: boolean; from: unknown; to: unknown }>;
+  } | null;
 };
 
 const TONE = {
@@ -30,6 +34,7 @@ const TONE = {
   ok: { bg: 'var(--ds-ok-soft)', fg: 'var(--ds-ok-text)', line: 'var(--ds-ok-line)' },
   warn: { bg: 'var(--ds-warn-soft)', fg: 'var(--ds-warn-text)', line: 'var(--ds-warn-line)' },
   neutral: { bg: 'var(--ds-neutral-wash)', fg: 'var(--ds-neutral-text)', line: 'var(--ds-neutral-line)' },
+  crit: { bg: 'var(--ds-crit-soft)', fg: 'var(--ds-crit-text)', line: 'var(--ds-crit-line)' },
 } as const;
 type Tone = keyof typeof TONE;
 
@@ -83,7 +88,25 @@ export function VerificationCell({ row, data }: { row: JobRow; data: UseJobDataR
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
       <Chip tone={s.tone} icon={s.icon} title={title}>{s.short}</Chip>
-      {changes > 0 && (
+      {v.correction && (() => {
+        const c = v.correction;
+        // Exactly what the latest correction changed, on hover; full history on click.
+        const detail = [
+          `Correction made${c.count > 1 ? ` (${c.count} times)` : ''} — latest:`,
+          ...c.changes.map((x) => `${x.label}: ${fmtVal(x.from, x.financial)} → ${fmtVal(x.to, x.financial)}`),
+          c.pending ? 'Changed outside the CRM (not yet recorded)'
+            : `by ${c.by ?? (c.source === 'external' ? 'outside the CRM' : 'system')}${c.at ? `, ${when(c.at)}` : ''}`,
+        ].join('\n');
+        const label = <>Correction made{c.count > 1 ? ` ×${c.count}` : ''}</>;
+        return canHistory ? (
+          <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(true); }} title={detail}
+            aria-label={`Correction made${c.count > 1 ? ` ${c.count} times` : ''}. Latest: ${c.changes.map((x) => x.label).join(', ')}. Show history`}
+            style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer' }}>
+            <Chip tone="crit" icon={<FiEdit3 aria-hidden />}>{label}</Chip>
+          </button>
+        ) : <Chip tone="crit" icon={<FiEdit3 aria-hidden />} title={detail}>{label}</Chip>;
+      })()}
+      {changes > 0 && !v.correction && (
         canHistory ? (
           <button type="button" className="icon-btn warn" style={{ width: 'auto', padding: '0 7px', fontSize: 11.5 }}
             onClick={(e) => { e.stopPropagation(); setOpen(true); }}
@@ -119,6 +142,7 @@ export function VerificationCell({ row, data }: { row: JobRow; data: UseJobDataR
 /* ── History drawer (spec §6) ─────────────────────────────────────────── */
 
 type Event = {
+  correction?: boolean;
   _id: string; type: string; fromRev: number; toRev: number; at: string; reason: string | null; source: string;
   actor: { name: string } | null;
   changes: Array<{ field: string; label: string; financial: boolean; advances: boolean; from: unknown; to: unknown }>;
@@ -173,7 +197,7 @@ export function HistoryDrawer({ jobId, title, data, onClose }: { jobId: string; 
             return (
               <li key={e._id} style={{ border: `1px solid ${TONE[tone].line}`, background: TONE[tone].bg, borderRadius: 10, padding: '9px 11px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>
-                  <b style={{ color: TONE[tone].fg }}>
+                  <b style={{ color: TONE[tone].fg, display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {e.type === 'verify_weekly' ? <FiShield aria-hidden /> : e.type === 'verify_daily' ? <FiCheck aria-hidden /> : isVerify ? null : <FiClock aria-hidden />}{' '}
                     {EVENT_LABEL[e.type] ?? e.type}
                   </b>
@@ -184,6 +208,16 @@ export function HistoryDrawer({ jobId, title, data, onClose }: { jobId: string; 
                   {' · '}{SOURCE_LABEL[e.source] ?? e.source}
                   {' · '}rev {e.fromRev === e.toRev ? e.toRev : `${e.fromRev} → ${e.toRev}`}
                 </div>
+                {e.correction && (
+                  <div style={{ marginTop: 5 }}>
+                    <Chip tone="crit" icon={<FiEdit3 aria-hidden />}>Correction — changed after the job was verified</Chip>
+                  </div>
+                )}
+                {e.changes.length > 0 && (
+                  <div style={{ fontSize: 12.5, marginTop: 5, color: 'var(--ds-ink)' }}>
+                    {e.changes.length === 1 ? 'Changed exactly 1 field:' : `Changed exactly ${e.changes.length} fields:`}
+                  </div>
+                )}
                 {e.reason && <div style={{ fontSize: 12.5, marginTop: 4, color: 'var(--ds-ink)' }}>Reason: “{e.reason}”</div>}
                 {e.changes.length > 0 && (
                   <table style={{ width: '100%', marginTop: 6, fontSize: 12.5, borderCollapse: 'collapse' }}>
@@ -292,6 +326,7 @@ export function VerificationPanel({ data }: { data: UseJobDataReturn }) {
     { key: 'weekly_current', label: 'Weekly verified', value: sum?.weeklyCurrent, tone: 'ok', icon: <FiShield aria-hidden /> },
     { key: 'weekly_stale', label: 'Changed after weekly', value: sum?.weeklyStale, tone: 'warn', icon: <FiClock aria-hidden /> },
     { key: 'remaining_weekly', label: 'Remaining weekly review', value: sum?.remaining, tone: 'warn', icon: <FiShield aria-hidden /> },
+    { key: 'corrected', label: 'Corrections made', value: sum?.corrected, tone: 'crit', icon: <FiEdit3 aria-hidden /> },
   ];
 
   async function startBulk() {

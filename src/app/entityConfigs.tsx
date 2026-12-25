@@ -135,7 +135,7 @@ const jobColumns = (data: ReturnType<typeof useJobData>): ColumnConfig<JobRow>[]
   { key: 'approvals', label: 'Approvals', type: 'chip', minWidth: 220, renderCell: renderApprovalsCell },
   // Daily/weekly verification state + change history (owner spec 2026-12-25).
   // 'chip' keeps it out of the edit form and the filter builder.
-  { key: '_verify', label: 'Verification', type: 'chip', minWidth: 240,
+  { key: '_verify', label: 'Verification', type: 'chip', minWidth: 330,
     renderCell: ({ row, data: d }) => <VerificationCell row={row} data={d} /> },
   { key: 'invoiceNumber', label: 'Invoice #', type: 'text', minWidth: 130,
     placeholder: 'e.g. IN-1783117427',

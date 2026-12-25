@@ -167,14 +167,15 @@ async function verificationSummary(collection: Collection<JobRow>, scope: Record
     const reconciled = await reconcileScope(ctx, scope);
     const count = (extra?: Record<string, unknown>) =>
         collection.countDocuments((extra ? { $and: [scope, extra] } : scope) as any);
-    const [total, dailyCurrent, neverDaily, dailyStale, weeklyCurrent, weeklyStale, remaining] = await Promise.all([
+    const [total, dailyCurrent, neverDaily, dailyStale, weeklyCurrent, weeklyStale, remaining, corrected] = await Promise.all([
         count(), count(VERIFY_FILTERS.daily_current), count(VERIFY_FILTERS.never_daily), count(VERIFY_FILTERS.daily_stale),
         count(VERIFY_FILTERS.weekly_current), count(VERIFY_FILTERS.weekly_stale), count(VERIFY_FILTERS.remaining_weekly),
+        count(VERIFY_FILTERS.corrected),
     ]);
     const changedBy: Record<string, number> = {};
     await Promise.all(ADVANCING_GROUPS.map(async (g) => { changedBy[g] = await count(changedGroupFilter(g)); }));
     const bulkEligible = canBulk ? (await bulkWeeklyCandidates(ctx, scope)).length : null;
-    return { total, dailyCurrent, neverDaily, dailyStale, weeklyCurrent, weeklyStale, remaining, changedBy, bulkEligible, reconciled };
+    return { total, dailyCurrent, neverDaily, dailyStale, weeklyCurrent, weeklyStale, remaining, corrected, changedBy, bulkEligible, reconciled };
 }
 
 /** The table's filters (date range, tech, rules, search) as a Mongo query.

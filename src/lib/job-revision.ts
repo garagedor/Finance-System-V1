@@ -161,6 +161,33 @@ export interface VerifyMeta {
   weeklyById?: string | null;
   weeklyAt?: string;
   fieldRevs?: Partial<Record<ChangeGroup, number>>;
+  /** Set when the job is verified (daily or weekly) for the first time, so a
+   *  later undo does not make it look never-checked. */
+  everVerified?: boolean;
+  /** Corrections: changes made AFTER the job was verified (owner 2026-12-25).
+   *  Kept on the job so the table can flag the row without another query. */
+  corr?: CorrectionMeta;
+}
+
+export interface CorrectionMeta {
+  count: number;
+  lastAt: string;
+  lastBy: string | null;
+  lastSource: string;
+  /** Exactly what the latest correction changed, old → new. */
+  lastChanges: FieldChange[];
+}
+
+/** Has this job ever been verified (daily, weekly V, or a historical V)? */
+export function wasEverVerified(doc: Record<string, unknown>): boolean {
+  const v = (doc["_v"] ?? null) as VerifyMeta | null;
+  return !!v?.everVerified || typeof v?.dailyRev === "number" || typeof v?.weeklyRev === "number" || hasApprovals(doc);
+}
+
+/** Sources whose changes are NOT corrections: the nightly invoice auto-link
+ *  only fills an empty invoice number — no person changed the job. */
+export function isCorrectionSource(source: string): boolean {
+  return source !== "scanpay-auto-link";
 }
 
 export type VerifyStatus =
@@ -190,6 +217,8 @@ export interface VerifyView {
   /** Revisions since the verification that is shown (0 when current). */
   changesSinceDaily: number;
   changesSinceWeekly: number;
+  /** "Correction made": changed after it was verified. Null when never. */
+  correction: { count: number; at: string | null; by: string | null; source: string; changes: FieldChange[]; pending: boolean } | null;
 }
 
 export function hasApprovals(doc: Record<string, unknown>): boolean {
@@ -223,10 +252,22 @@ export function deriveVerify(doc: Record<string, unknown>): VerifyView {
     : daily ? "daily_stale"
     : "not_verified";
 
+  // An outside change to a verified job is a correction too — shown at once,
+  // recorded on the next server read.
+  const pendingCorr = pendingExternal && wasEverVerified(doc)
+    ? diffSnapshots(v!.snap!, snapshotOf(doc)) : null;
+  const corr = v?.corr;
+  const correction = pendingCorr
+    ? { count: (corr?.count ?? 0) + 1, at: null, by: null, source: "external", changes: pendingCorr, pending: true }
+    : corr && corr.count > 0
+      ? { count: corr.count, at: corr.lastAt, by: corr.lastBy, source: corr.lastSource, changes: corr.lastChanges ?? [], pending: false }
+      : null;
+
   return {
     rev, status, pendingExternal, daily, weekly,
     changesSinceDaily: daily ? rev - daily.rev : 0,
     changesSinceWeekly: weekly ? rev - weekly.rev : 0,
+    correction,
   };
 }
 
@@ -255,6 +296,7 @@ export const VERIFY_FILTERS = {
   weekly_current: { $expr: { $and: [HAS_V, { $eq: [WEEKLY, REV] }] } },
   weekly_stale: { $expr: { $and: [HAS_V, { $lt: [WEEKLY, REV] }] } },
   remaining_weekly: { $expr: { $not: [{ $and: [HAS_V, { $eq: [WEEKLY, REV] }] }] } },
+  corrected: { "_v.corr.count": { $gt: 0 } },
   bulk_eligible: { $expr: { $and: [{ $eq: [DAILY, REV] }, { $not: [{ $and: [HAS_V, { $eq: [WEEKLY, REV] }] }] }] } },
 } as const;
 export type VerifyFilterKey = keyof typeof VERIFY_FILTERS;

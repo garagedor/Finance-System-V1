@@ -3,7 +3,7 @@ import { ObjectId, type ClientSession, type Db, type MongoClient } from "mongodb
 import { getMongoClient } from "@/lib/mongo";
 import {
   PROTECTED_KEYS, TRACKED_FIELDS, VERIFY_FILTERS,
-  bulkWeeklyEligible, deriveVerify, diffSnapshots, diffUpdate, isCurrentlyVerified,
+  bulkWeeklyEligible, deriveVerify, isCorrectionSource, wasEverVerified, diffSnapshots, diffUpdate, isCurrentlyVerified,
   snapshotOf, snapshotsEqual,
   type ChangeGroup, type FieldChange, type Snapshot, type VerifyMeta, type VerifyView,
 } from "@/lib/job-revision";
@@ -65,6 +65,8 @@ export interface AuditEvent {
   at: string;
   /** deleted only: the job as it was. */
   snapshot?: Snapshot;
+  /** A change made after the job was verified (a correction). */
+  correction?: boolean;
 }
 
 const newEventId = (jobId: string) => `${jobId}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
@@ -102,6 +104,18 @@ async function inTx<T>(ctx: JobCtx, fn: (s: ClientSession) => Promise<T>): Promi
 
 class CasLost extends Error {}
 
+/** The correction bookkeeping for a change to `doc`, or null if it is not one. */
+function correctionUpdate(doc: JobDoc, changes: FieldChange[], actor: Actor, source: ChangeSource, at: string) {
+  if (!changes.length || !isCorrectionSource(source) || !wasEverVerified(doc)) return null;
+  return {
+    set: {
+      "_v.corr.lastAt": at, "_v.corr.lastBy": actor?.name ?? null, "_v.corr.lastSource": source,
+      "_v.corr.lastChanges": changes,
+    },
+    inc: { "_v.corr.count": 1 },
+  };
+}
+
 function revFields(newRev: number, snap: Snapshot, changes: FieldChange[]): Record<string, unknown> {
   const set: Record<string, unknown> = { "_v.rev": newRev, "_v.snap": snap };
   for (const g of new Set(changes.filter((c) => c.advances).map((c) => c.group))) set[`_v.fieldRevs.${g as ChangeGroup}`] = newRev;
@@ -121,14 +135,19 @@ export async function reconcileExternal(ctx: JobCtx, doc: JobDoc): Promise<JobDo
   const changes = diffSnapshots(v.snap, now);
   const advancing = changes.some((c) => c.advances);
   const newRev = v.rev + (advancing ? 1 : 0);
+  const at = new Date().toISOString();
+  const corr = correctionUpdate(doc, changes, null, "external", at);
   try {
     await inTx(ctx, async (s) => {
-      const r = await ctx.db.collection(JOB_COLL).updateOne(casFilter(doc) as never, { $set: revFields(newRev, now, changes) }, { session: s });
+      const r = await ctx.db.collection(JOB_COLL).updateOne(casFilter(doc) as never, {
+        $set: { ...revFields(newRev, now, changes), ...(corr?.set ?? {}) },
+        ...(corr ? { $inc: corr.inc } : {}),
+      }, { session: s });
       if (r.matchedCount !== 1) throw new CasLost();
       await ctx.db.collection<AuditEvent>(AUDIT_COLL).insertOne({
         _id: newEventId(String(doc._id)), jobId: String(doc._id), type: "external",
         fromRev: v.rev, toRev: newRev, changes, actor: null, source: "external", reason: null,
-        at: new Date().toISOString(),
+        at, ...(corr ? { correction: true } : {}),
       }, { session: s });
     });
   } catch (e) {
@@ -199,14 +218,20 @@ export async function trackedUpdate(ctx: JobCtx, args: {
     const advancing = changes.some((c) => c.advances);
     const toRev = fromRev + (advancing ? 1 : 0);
     const snap = snapshotOf({ ...doc, ...set });
+    const at = new Date().toISOString();
+    const corr = correctionUpdate(doc, changes, args.actor, args.source, at);
     try {
       await inTx(ctx, async (s) => {
         const filter = { ...casFilter(doc!), ...(args.precondition ?? {}) };
-        const r = await coll.updateOne(filter as never, { $set: { ...set, ...revFields(toRev, snap, changes) } }, { session: s });
+        const r = await coll.updateOne(filter as never, {
+          $set: { ...set, ...revFields(toRev, snap, changes), ...(corr?.set ?? {}) },
+          ...(corr ? { $inc: corr.inc } : {}),
+        }, { session: s });
         if (r.matchedCount !== 1) throw new CasLost();
         await ctx.db.collection<AuditEvent>(AUDIT_COLL).insertOne({
           _id: newEventId(String(doc!._id)), jobId: String(doc!._id), type: advancing ? "changed" : "logged",
-          fromRev, toRev, changes, actor: args.actor, source: args.source, reason, at: new Date().toISOString(),
+          fromRev, toRev, changes, actor: args.actor, source: args.source, reason, at,
+          ...(corr ? { correction: true } : {}),
         }, { session: s });
       });
     } catch (e) {
@@ -282,6 +307,7 @@ export async function verifyDaily(ctx: JobCtx, jobId: string, expectedRev: numbe
     await inTx(ctx, async (s) => {
       const set: Record<string, unknown> = {
         "_v.rev": view.rev, "_v.dailyRev": view.rev, "_v.dailyBy": actor.name, "_v.dailyById": actor.userId, "_v.dailyAt": at,
+        "_v.everVerified": true,
       };
       if (!doc!._v?.snap) set["_v.snap"] = snapshotOf(doc!);
       const r = await ctx.db.collection(JOB_COLL).updateOne(casFilter(doc!) as never, { $set: set }, { session: s });
@@ -361,7 +387,7 @@ export async function setWeekly(ctx: JobCtx, args: {
       const approvals = args.on ? [...new Set([...current, actor.name])] : current.filter((n) => n !== actor.name);
       const set: Record<string, unknown> = { approvals };
       if (args.on) {
-        Object.assign(set, { "_v.rev": view.rev, "_v.weeklyRev": view.rev, "_v.weeklyBy": actor.name, "_v.weeklyById": actor.userId, "_v.weeklyAt": at });
+        Object.assign(set, { "_v.rev": view.rev, "_v.weeklyRev": view.rev, "_v.weeklyBy": actor.name, "_v.weeklyById": actor.userId, "_v.weeklyAt": at, "_v.everVerified": true });
         if (!doc!._v?.snap) set["_v.snap"] = snapshotOf(doc!);
       }
       const r = await coll.updateOne(casFilter(doc!) as never, { $set: set }, { session: s });

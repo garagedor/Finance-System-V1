@@ -290,3 +290,52 @@ test("undo daily does not touch the weekly V", async () => {
   assert.equal(v.status, "weekly_current");
   assert.equal(v.daily, null);
 });
+
+test("correction made: a change after verification flags the row with exactly what changed", async () => {
+  const id = await fresh();
+  // Changes before any verification are normal work, not corrections.
+  await edit(id, { tipsCard: 120 });
+  assert.equal((await view(id)).correction, null);
+  await verifyDaily(ctx, id, 2, roy);
+  await edit(id, { totalPaidCard: 1100, tech: "Kfir" }, { reason: "wrong amount and tech" });
+  const c = (await view(id)).correction!;
+  assert.equal(c.count, 1);
+  assert.equal(c.by, "malik");
+  assert.deepEqual(c.changes.map((x) => [x.field, x.from, x.to]), [["totalPaidCard", 1000, 1100], ["tech", "Ofek", "Kfir"]]);
+  // Re-verifying keeps the flag (the correction happened); a second one counts.
+  await verifyDaily(ctx, id, 3, roy);
+  await edit(id, { notes: "fixed" });
+  const c2 = (await view(id)).correction!;
+  assert.equal(c2.count, 2);
+  assert.deepEqual(c2.changes.map((x) => x.field), ["notes"]);
+  const ev = (await jobHistory(ctx, id)).filter((e) => e.correction);
+  assert.equal(ev.length, 2);
+  const filtered = await ctx.db.collection(JOB_COLL).countDocuments({ $and: [{ _id: new ObjectId(id) }, VERIFY_FILTERS.corrected] } as never);
+  assert.equal(filtered, 1);
+});
+
+test("correction made: undoing a verification does not hide later corrections; auto-link is not one", async () => {
+  const { unverifyDaily } = await import("./job-revision-server.ts");
+  const id = await fresh();
+  await verifyDaily(ctx, id, 1, roy);
+  await unverifyDaily(ctx, id, roy);
+  await trackedUpdate(ctx, { jobId: id, set: { invoiceNumber: "IN-9" }, actor: null, source: "scanpay-auto-link" });
+  assert.equal((await view(id)).correction, null, "the nightly auto-link is not a correction");
+  await edit(id, { tipsCard: 0 });
+  assert.equal((await view(id)).correction?.count, 1, "still a verified-once job");
+});
+
+test("correction made: an outside change to a verified job shows at once, then is recorded", async () => {
+  const id = await fresh();
+  await verifyDaily(ctx, id, 1, roy);
+  await ctx.db.collection(JOB_COLL).updateOne({ _id: new ObjectId(id) }, { $set: { techParts: 999 } });
+  const pending = (await view(id)).correction!;
+  assert.equal(pending.pending, true);
+  assert.deepEqual(pending.changes.map((x) => [x.field, x.from, x.to]), [["techParts", 200, 999]]);
+  await reconcileExternal(ctx, (await ctx.db.collection(JOB_COLL).findOne({ _id: new ObjectId(id) })) as never);
+  const done = (await view(id)).correction!;
+  assert.equal(done.pending, false);
+  assert.equal(done.count, 1);
+  assert.equal(done.source, "external");
+  assert.equal(done.by, null);
+});
