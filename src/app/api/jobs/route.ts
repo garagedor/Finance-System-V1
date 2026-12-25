@@ -11,7 +11,7 @@ import {
 } from "@/lib/job-revision";
 import {
     bulkWeeklyCandidates, bulkWeeklyVerify, jobCtx, jobHistory, reconcileScope, setWeekly,
-    stripProtected, trackedDelete, trackedInsert, trackedUpdate, verifyDaily, type Actor,
+    stripProtected, trackedDelete, trackedInsert, trackedUpdate, unverifyDaily, verifyDaily, type Actor,
 } from "@/lib/job-revision-server";
 
 const DB_NAME = 'ag';
@@ -708,6 +708,7 @@ export async function DELETE(req: NextRequest) {
  * Verification actions (spec §2, §10). Authorization is checked here, never
  * only by hiding buttons:
  *   { action: "daily",  jobId, rev }        crm:jobs:verify_daily
+ *   { action: "undo-daily", jobId }         crm:jobs:verify_daily
  *   { action: "weekly", jobId, rev, on }    crm:jobs:approve   (the V)
  *   { action: "bulk-weekly", confirmed }    crm:jobs:verify_bulk + crm:jobs:approve
  *       with the table's filters in the query string; every job is re-checked.
@@ -720,14 +721,20 @@ export async function PATCH(req: NextRequest) {
         const ctx = await jobCtx();
         const deny = (perm: string) => NextResponse.json({ error: 'Forbidden', required_permission: perm }, { status: 403 });
         const action = body.action as string;
-        if (action === 'daily' || action === 'weekly' || action === 'bulk-weekly') {
-            const missing = session.active ? missingVerifyPermission(session.permissions, action) : 'account disabled';
+        if (action === 'daily' || action === 'undo-daily' || action === 'weekly' || action === 'bulk-weekly') {
+            const missing = session.active ? missingVerifyPermission(session.permissions, action === 'undo-daily' ? 'daily' : action) : 'account disabled';
             if (missing) return deny(missing);
         }
 
         if (body.action === 'daily') {
             if (!body.jobId || typeof body.rev !== 'number') return NextResponse.json({ error: 'jobId and rev are required' }, { status: 400 });
             const r = await verifyDaily(ctx, String(body.jobId), body.rev, actorOf(session));
+            if (!r.ok) return NextResponse.json(r, { status: r.code === 'not_found' ? 404 : 409 });
+            return NextResponse.json(r);
+        }
+        if (body.action === 'undo-daily') {
+            if (!body.jobId) return NextResponse.json({ error: 'jobId is required' }, { status: 400 });
+            const r = await unverifyDaily(ctx, String(body.jobId), actorOf(session));
             if (!r.ok) return NextResponse.json(r, { status: r.code === 'not_found' ? 404 : 409 });
             return NextResponse.json(r);
         }

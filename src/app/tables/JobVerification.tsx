@@ -104,6 +104,13 @@ export function VerificationCell({ row, data }: { row: JobRow; data: UseJobDataR
           {verifying ? <FiLoader className="spin" /> : <FiCheck />}
         </button>
       )}
+      {canDaily && v.daily?.current && (
+        <button type="button" className="icon-btn warn" disabled={verifying}
+          onClick={(e) => { e.stopPropagation(); data.undoDailyRow(row); }}
+          title={`Undo the daily verification (${v.daily.by ?? '—'}). It stays in the history.`} aria-label="Undo daily verification">
+          {verifying ? <FiLoader className="spin" /> : <FiX />}
+        </button>
+      )}
       {open && <HistoryDrawer jobId={id} title={String((row as any).clientName || (row as any).address || id)} data={data} onClose={() => setOpen(false)} />}
     </span>
   );
@@ -120,7 +127,7 @@ type Event = {
 const EVENT_LABEL: Record<string, string> = {
   created: 'Job created', changed: 'Changed', logged: 'Updated (does not affect verification)',
   external: 'Changed outside the CRM', deleted: 'Job deleted',
-  verify_daily: 'Daily verified', verify_weekly: 'Weekly verified (V)', unverify_weekly: 'Weekly V removed',
+  verify_daily: 'Daily verified', unverify_daily: 'Daily verification removed', verify_weekly: 'Weekly verified (V)', unverify_weekly: 'Weekly V removed',
 };
 const SOURCE_LABEL: Record<string, string> = {
   'crm-ui': 'Jobs table', 'crm-ui-create': 'Jobs table', 'crm-ui-delete': 'Jobs table',
@@ -160,7 +167,7 @@ export function HistoryDrawer({ jobId, title, data, onClose }: { jobId: string; 
         )}
         <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 }}>
           {ordered.map((e) => {
-            const isVerify = e.type.startsWith('verify') || e.type === 'unverify_weekly';
+            const isVerify = e.type.startsWith('verify') || e.type.startsWith('unverify');
             const tone: Tone = e.type === 'verify_weekly' ? 'ok' : e.type === 'verify_daily' ? 'info'
               : e.type === 'logged' || e.type === 'created' ? 'neutral' : 'warn';
             return (

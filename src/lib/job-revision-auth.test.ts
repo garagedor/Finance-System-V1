@@ -28,9 +28,9 @@ test("15. the history needs its own permission", () => {
 test("every verification entry point checks the session and the rule before acting", () => {
   // PATCH (daily / weekly / bulk): one gate, before any action runs.
   const patch = route.slice(route.indexOf("export async function PATCH"));
-  const gate = patch.indexOf("missingVerifyPermission(session.permissions, action)");
+  const gate = patch.indexOf("missingVerifyPermission(session.permissions, action === 'undo-daily' ? 'daily' : action)");
   assert.ok(patch.indexOf("await readSession()") >= 0 && gate > 0, "PATCH reads the session and applies the rule");
-  for (const call of ["verifyDaily(", "setWeekly(", "bulkWeeklyVerify("]) {
+  for (const call of ["verifyDaily(", "unverifyDaily(", "setWeekly(", "bulkWeeklyVerify("]) {
     assert.ok(patch.indexOf(call) > gate, `${call} runs only after the permission gate`);
   }
   // GET history and bulk preview.

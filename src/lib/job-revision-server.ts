@@ -50,7 +50,7 @@ export type ChangeSource =
   | "scanpay-action"       // owner ScanPay actions (create / link invoice)
   | "external";            // changed outside every tracked path (script, Atlas, another app)
 
-export type AuditType = "created" | "changed" | "logged" | "external" | "deleted" | "verify_daily" | "verify_weekly" | "unverify_weekly";
+export type AuditType = "created" | "changed" | "logged" | "external" | "deleted" | "verify_daily" | "unverify_daily" | "verify_weekly" | "unverify_weekly";
 
 export interface AuditEvent {
   _id: string;
@@ -295,6 +295,41 @@ export async function verifyDaily(ctx: JobCtx, jobId: string, expectedRev: numbe
     if (!(e instanceof CasLost)) throw e;
     const now = await loadJob(ctx, jobId);
     return { ok: false, code: "stale", error: "This job changed while you were verifying it. Review the new version and verify again.", currentRev: now ? deriveVerify(now).rev : undefined };
+  }
+  const after = await loadJob(ctx, jobId);
+  return { ok: true, view: deriveVerify(after ?? doc) };
+}
+
+/**
+ * Undo the CURRENT daily verification (a mistaken click, or the reviewer
+ * changed their mind). The earlier verify event stays in the history; an
+ * "unverify_daily" event records who took it back. Only a verification that
+ * is still current can be undone — a stale one is already not counting.
+ */
+export async function unverifyDaily(ctx: JobCtx, jobId: string, actor: Actor): Promise<VerifyResult> {
+  if (!actor?.name) return { ok: false, code: "no_actor", error: "No authenticated reviewer." };
+  let doc = await loadJob(ctx, jobId);
+  if (!doc) return { ok: false, code: "not_found", error: "Job not found" };
+  doc = await reconcileExternal(ctx, doc);
+  const view = deriveVerify(doc);
+  if (!view.daily?.current) {
+    return { ok: false, code: "stale", error: "This job has no current daily verification to undo.", currentRev: view.rev };
+  }
+  const at = new Date().toISOString();
+  try {
+    await inTx(ctx, async (s) => {
+      const r = await ctx.db.collection(JOB_COLL).updateOne(casFilter(doc!) as never, {
+        $unset: { "_v.dailyRev": "", "_v.dailyBy": "", "_v.dailyById": "", "_v.dailyAt": "" },
+      }, { session: s });
+      if (r.matchedCount !== 1) throw new CasLost();
+      await ctx.db.collection<AuditEvent>(AUDIT_COLL).insertOne({
+        _id: newEventId(String(doc!._id)), jobId: String(doc!._id), type: "unverify_daily", fromRev: view.rev, toRev: view.rev,
+        changes: [], actor, source: "daily-verify", reason: null, at,
+      }, { session: s });
+    });
+  } catch (e) {
+    if (!(e instanceof CasLost)) throw e;
+    return { ok: false, code: "stale", error: "This job changed while you were undoing. Reload and try again." };
   }
   const after = await loadJob(ctx, jobId);
   return { ok: true, view: deriveVerify(after ?? doc) };

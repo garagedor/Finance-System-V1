@@ -263,3 +263,30 @@ test("the browser cannot write verification metadata", async () => {
   assert.equal(v.rev, 1);
   assert.equal(v.daily, null);
 });
+
+test("undo daily verification: removes it, keeps the history, then can verify again", async () => {
+  const { unverifyDaily } = await import("./job-revision-server.ts");
+  const id = await fresh();
+  await verifyDaily(ctx, id, 1, roy);
+  const r = await unverifyDaily(ctx, id, roy);
+  assert.ok(r.ok);
+  const v = await view(id);
+  assert.equal(v.status, "not_verified");
+  assert.equal(v.daily, null);
+  assert.deepEqual((await jobHistory(ctx, id)).map((e) => e.type), ["created", "verify_daily", "unverify_daily"]);
+  const again = await unverifyDaily(ctx, id, roy);
+  assert.equal(!again.ok && again.code, "stale", "nothing current to undo");
+  assert.ok((await verifyDaily(ctx, id, 1, roy)).ok);
+  assert.equal((await view(id)).status, "daily_current");
+});
+
+test("undo daily does not touch the weekly V", async () => {
+  const { unverifyDaily } = await import("./job-revision-server.ts");
+  const id = await fresh();
+  await verifyDaily(ctx, id, 1, roy);
+  await setWeekly(ctx, { jobId: id, on: true, actor: roy, expectedRev: 1 });
+  await unverifyDaily(ctx, id, roy);
+  const v = await view(id);
+  assert.equal(v.status, "weekly_current");
+  assert.equal(v.daily, null);
+});

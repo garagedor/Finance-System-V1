@@ -80,6 +80,7 @@ export type UseJobDataReturn = UseEntityDataReturn<JobRow> & {
   verifyFilter: { verify: string; vchanged: string };
   setVerifyFilter: (f: { verify: string; vchanged: string }) => void;
   verifyDailyRow: (row: JobRow) => Promise<void>;
+  undoDailyRow: (row: JobRow) => Promise<void>;
   verifyingIds: string[];
   loadVerificationSummary: () => Promise<VerificationSummary | null>;
   bulkPreview: () => Promise<Array<{ id: string; rev: number }> | null>;
@@ -296,6 +297,25 @@ export const useJobData = (
     }
   }, [entityData, setSnackbar]);
 
+  const undoDailyRow = useCallback(async (row: JobRow) => {
+    const id = getRowId(row);
+    if (!id) return;
+    setVerifyingIds((s) => [...s, id]);
+    try {
+      const res = await fetch('/api/jobs', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'undo-daily', jobId: id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setSnackbar(res.ok
+        ? { message: 'Daily verification removed', type: 'success' }
+        : { message: data?.error ? String(data.error) : 'Could not undo', type: 'error' });
+      entityData.fetchPage(entityData.page);
+    } finally {
+      setVerifyingIds((s) => s.filter((x) => x !== id));
+    }
+  }, [entityData, setSnackbar]);
+
   const loadVerificationSummary = useCallback(async () => {
     const p = scopeParams();
     p.set('vview', 'summary');
@@ -351,6 +371,7 @@ export const useJobData = (
     verifyFilter,
     setVerifyFilter,
     verifyDailyRow,
+    undoDailyRow,
     verifyingIds,
     loadVerificationSummary,
     bulkPreview,
