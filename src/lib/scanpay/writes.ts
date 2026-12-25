@@ -245,7 +245,11 @@ export async function createInvoiceForJob(input: CreateInvoiceInput): Promise<Cr
     const existing = String(job.invoiceNumber ?? "").trim();
     let linkedToJob = false;
     if (!existing) {
-      await db.collection("Job").updateOne({ _id: job._id }, { $set: { invoiceNumber: d.invoiceNumber, invoiceLinkedBy: "scanpay-create", invoiceLinkedAt: new Date().toISOString() } });
+      const { jobCtx, trackedUpdate } = await import("@/lib/job-revision-server");
+      await trackedUpdate(await jobCtx(), {
+        jobId: String(job._id), actor: { userId: null, name: input.actor }, source: "scanpay-action",
+        set: { invoiceNumber: d.invoiceNumber, invoiceLinkedBy: "scanpay-create", invoiceLinkedAt: new Date().toISOString() },
+      });
       linkedToJob = true;
     }
     await coll<ScanpayActionRecord>(FINANCE_COLLECTIONS.scanpayAction).updateOne({ _id: id } as never, { $set: { invoiceId: String(d.id), invoiceNumber: String(d.invoiceNumber) } } as never);
@@ -281,10 +285,14 @@ export async function linkInvoiceToJob(input: { jobId: string; invoiceNumber: st
     paymentId: null, amount: inv.amount, memberId: null, memberName: null, actor: input.actor, request: { previous, replace: !!input.replace },
   });
   return run(id, async () => {
-    await db.collection("Job").updateOne({ _id: job._id }, { $set: {
-      invoiceNumber, invoiceLinkedBy: `manual:${input.actor}`, invoiceLinkedAt: new Date().toISOString(),
-      ...(previous && previous !== invoiceNumber ? { invoiceNumberPrevious: previous } : {}),
-    } });
+    const { jobCtx, trackedUpdate } = await import("@/lib/job-revision-server");
+    await trackedUpdate(await jobCtx(), {
+      jobId: String(job._id), actor: { userId: null, name: input.actor }, source: "scanpay-action",
+      set: {
+        invoiceNumber, invoiceLinkedBy: `manual:${input.actor}`, invoiceLinkedAt: new Date().toISOString(),
+        ...(previous && previous !== invoiceNumber ? { invoiceNumberPrevious: previous } : {}),
+      },
+    });
     return { invoiceNumber, team: inv.team, previous };
   });
 }

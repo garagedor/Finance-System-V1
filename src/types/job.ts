@@ -35,6 +35,9 @@ export type JobRow = {
     approvals?: string[];
     notes?: string;
     needTracking?: boolean;
+    /** Derived by GET /api/jobs (lib/job-revision deriveVerify) — read-only,
+     *  never stored and stripped from every write. */
+    _verify?: unknown;
 };
 
 export type Location = {

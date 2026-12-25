@@ -279,6 +279,25 @@ export async function backfillEquipmentPermissions(db: Db): Promise<void> {
   }
 }
 
+/** Job verification permissions (2026-12-25) go to the Admin role ONCE.
+ *  A marker on the role records the grant, so an owner who later removes one
+ *  of them from Admin is not overridden on the next start. Nobody else gets
+ *  them automatically — grant them per role in Roles & Permissions. */
+export const JOB_VERIFY_PERMISSIONS: Permission[] = ["crm:jobs:verify_daily", "crm:jobs:verify_bulk", "crm:jobs:history"];
+const JOB_VERIFY_MARKER = "grant:job-verification-2026-12";
+export async function backfillJobVerificationPermissions(db: Db): Promise<void> {
+  const rolesColl = db.collection<RoleRecord & { seed_markers?: string[] }>(FINANCE_COLLECTIONS.role);
+  const role = await rolesColl.findOne({ key: SYSTEM_ROLE_KEYS.admin });
+  if (!role || (role.seed_markers ?? []).includes(JOB_VERIFY_MARKER)) return;
+  await rolesColl.updateOne(
+    { _id: role._id },
+    {
+      $addToSet: { permissions: { $each: JOB_VERIFY_PERMISSIONS }, seed_markers: JOB_VERIFY_MARKER },
+      $set: { updated_at: new Date().toISOString(), updated_by: "system-seed" },
+    } as never,
+  );
+}
+
 /** One-shot init: ensures indexes, seeds roles, migrates users. Safe to call
  *  many times — internal flag short-circuits subsequent calls in the same
  *  Node process. */
@@ -288,6 +307,7 @@ export async function ensureRbacReady(): Promise<void> {
   const db = await getDb();
   await seedSystemRoles(db);
   await backfillTasksPermissions(db);
+  await backfillJobVerificationPermissions(db);
   await backfillEquipmentPermissions(db);
   await migrateUsersToRoles(db);
   _seeded = true;

@@ -8,6 +8,8 @@ import { useAuth } from '@/components/AuthShell';
 import { SummaryStrip, AlertCard } from '@/components/ui';
 import type { GenericTableData } from '@/components/EntityTable/types';
 import type { JobRow } from '@/types/job';
+import { VerificationPanel, ChangeConfirmModal } from './JobVerification';
+import type { UseJobDataReturn } from '@/app/utils/useJobData';
 
 export default function TablesPage() {
   const { user } = useAuth();
@@ -151,6 +153,9 @@ function renderJobSummary(data: GenericTableData<JobRow>) {
 
   return (
     <>
+      {/* Daily & weekly verification + change tracking (owner spec 2026-12-25). */}
+      <VerificationPanel data={data as unknown as UseJobDataReturn} />
+      <ChangeConfirmModal data={data as unknown as UseJobDataReturn} />
       <SummaryStrip
         items={[
           {

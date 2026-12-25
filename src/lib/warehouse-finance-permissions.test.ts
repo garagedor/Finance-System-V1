@@ -218,12 +218,14 @@ test("F. CRM, Finance Portal and System permissions are untouched", () => {
   // finance 72, wh 20, total 126. Only the warehouse module moved, and only
   // by the two approved strings.
   assert.equal(byModule("system"), 14);
-  assert.equal(byModule("crm"), 20);
+  // crm 20 → 23: the three job-verification permissions (owner spec
+  // 2026-12-25: crm:jobs:verify_daily, crm:jobs:verify_bulk, crm:jobs:history).
+  assert.equal(byModule("crm"), 23);
   assert.equal(byModule("finance"), 72);
   assert.equal(byModule("wh"), 22);
   // 317 Live Arena (feature/live-arena) adds its own module of exactly three.
   assert.equal(byModule("arena"), 3);
-  assert.equal(PERMISSION_CATALOG.length, 131);
+  assert.equal(PERMISSION_CATALOG.length, 134);
 });
 
 test("F2. nothing is granted to anybody by cataloguing them", () => {

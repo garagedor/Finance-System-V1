@@ -107,12 +107,19 @@ export async function syncInvoiceLinks(opts: { sinceDays: number; budgetMs: numb
   const { ObjectId } = await import("mongodb");
   const now = new Date().toISOString();
   const S = coll<LinkSuggestionRecord>(FINANCE_COLLECTIONS.scanpayLinkSuggestion);
+  // Through the job change tracking: each link is recorded in the job's
+  // history as the nightly auto-link (no person). The invoice number is a
+  // history-only field, so a verified job stays verified.
+  void ObjectId;
+  const { jobCtx, trackedUpdate } = await import("@/lib/job-revision-server");
+  const ctx = await jobCtx();
   for (const l of plan.links) {
-    const r = await db.collection("Job").updateOne(
-      { _id: new ObjectId(l.job._id), $or: [{ invoiceNumber: { $exists: false } }, { invoiceNumber: null }, { invoiceNumber: "" }] },
-      { $set: { invoiceNumber: l.invoice.invoiceNumber, invoiceLinkedBy: AUTO_LINK_ACTOR, invoiceLinkedAt: now, invoiceLinkTeam: l.invoice.team, invoiceLinkEvidence: l.evidence } },
-    );
-    if (r.modifiedCount) summary.linked++;
+    const r = await trackedUpdate(ctx, {
+      jobId: String(l.job._id), actor: null, source: "scanpay-auto-link",
+      set: { invoiceNumber: l.invoice.invoiceNumber, invoiceLinkedBy: AUTO_LINK_ACTOR, invoiceLinkedAt: now, invoiceLinkTeam: l.invoice.team, invoiceLinkEvidence: l.evidence },
+      precondition: { $or: [{ invoiceNumber: { $exists: false } }, { invoiceNumber: null }, { invoiceNumber: "" }] },
+    });
+    if (r.ok && r.changes.length) summary.linked++;
   }
 
   const num = (v: unknown) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.-]/g, "")); return Number.isFinite(n) ? n : 0; };

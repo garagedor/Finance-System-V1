@@ -59,8 +59,12 @@ export const useEntityData = <T extends { _id?: string }>(
   setSnackbar: (value: Snackbar) => void,
   sortBy: keyof T | null,
   sortDir: 'asc' | 'desc',
-  options: EntityOptions<T>
+  options: EntityOptions<T>,
+  /** Extra query parameters for the list (e.g. the job verification filters).
+   *  Changing them refetches. Omitted by every other entity. */
+  extraParams?: Record<string, string>
 ): UseEntityDataReturn<T> => {
+  const extraKey = JSON.stringify(extraParams ?? {});
   const canEdit = user?.type === 'admin' || user?.type === 'office';
   const [rowData, setRowData] = useState<T[]>([]);
   const [page, setPage] = useState(1);
@@ -102,7 +106,8 @@ export const useEntityData = <T extends { _id?: string }>(
         sortDir,
         filters: JSON.stringify(filtersToApply),
         filterLogic: logicToApply,
-        search
+        search,
+        extra: extraKey,
       };
       const fetchKey = `${options.endpoint}?${JSON.stringify(fetchParams)}`;
 
@@ -127,6 +132,9 @@ export const useEntityData = <T extends { _id?: string }>(
         if (search.length >= 2) {
           params.set('search', search);
         }
+        for (const [k, v] of Object.entries(JSON.parse(extraKey) as Record<string, string>)) {
+          if (v) params.set(k, v);
+        }
         const res = await fetch(`${options.endpoint}?${params.toString()}`);
         const data = await res.json();
         
@@ -147,7 +155,7 @@ export const useEntityData = <T extends { _id?: string }>(
         setLoading(false);
       }
     },
-    [activeFilters, activeFilterLogic, sortBy, sortDir, options.endpoint, options.normalizeRow, search]
+    [activeFilters, activeFilterLogic, sortBy, sortDir, options.endpoint, options.normalizeRow, search, extraKey]
   );
 
   useEffect(() => {
@@ -196,7 +204,7 @@ export const useEntityData = <T extends { _id?: string }>(
         const data = await res.json();
         if (!res.ok) {
           console.error('Save failed', data);
-          setSnackbar({ message: 'Failed to save row', type: 'error' });
+          setSnackbar({ message: data?.error ? String(data.error) : 'Failed to save row', type: 'error' });
           return;
         }
 

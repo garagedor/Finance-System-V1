@@ -33,7 +33,11 @@ export type PermissionAction =
   | "post"
   | "adjust"
   | "move"
-  | "admin";
+  | "admin"
+  // Job verification (2026-12-25).
+  | "verify_daily"
+  | "verify_bulk"
+  | "history";
 
 /** A permission identifier of the form `module:section:action`. */
 export type Permission = string;
@@ -110,6 +114,11 @@ export const PERMISSION_CATALOG: ReadonlyArray<PermissionDef> = [
   p("crm", "jobs", "edit", "Edit jobs"),
   p("crm", "jobs", "delete", "Delete jobs"),
   p("crm", "jobs", "approve", "Approve jobs"),
+  // Job verification + change tracking (owner spec 2026-12-25). The weekly
+  // verification is the existing V and stays under crm:jobs:approve.
+  p("crm", "jobs", "verify_daily", "Daily-verify jobs", "Mark a job's current revision as checked by the daily reviewer"),
+  p("crm", "jobs", "verify_bulk", "Bulk weekly-verify unchanged jobs", "Weekly-verify every job that was daily-verified and has not changed since"),
+  p("crm", "jobs", "history", "View job change history", "See who changed which job fields, when and why"),
   p("crm", "jobs", "dispute", "Open job disputes"),
   p("crm", "customers", "view", "View customers"),
   p("crm", "customers", "edit", "Edit customers"),

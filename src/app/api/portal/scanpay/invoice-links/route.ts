@@ -44,11 +44,16 @@ export async function POST(req: NextRequest) {
     const { ObjectId } = await import("mongodb");
     const other = await db.collection("Job").findOne({ invoiceNumber }, { projection: { clientName: 1, date: 1 } });
     if (other) return NextResponse.json({ error: `${invoiceNumber} is already on another job (${other.clientName ?? "—"}, ${String(other.date ?? "").slice(0, 10)})` }, { status: 409 });
-    const r = await db.collection("Job").updateOne(
-      { _id: new ObjectId(jobId), $or: [{ invoiceNumber: { $exists: false } }, { invoiceNumber: null }, { invoiceNumber: "" }] },
-      { $set: { invoiceNumber, invoiceLinkedBy: `confirmed:${s.name}`, invoiceLinkedAt: now, invoiceLinkTeam: sug.team } },
-    );
-    if (!r.modifiedCount) return NextResponse.json({ error: "That job already has an invoice number" }, { status: 409 });
+    void ObjectId;
+    // Through the job change tracking (lib/job-revision-server): recorded in
+    // the job's history with the person who confirmed it.
+    const { jobCtx, trackedUpdate } = await import("@/lib/job-revision-server");
+    const r = await trackedUpdate(await jobCtx(), {
+      jobId, actor: { userId: (s as { userId?: string }).userId ?? null, name: s.name }, source: "scanpay-invoice-link",
+      set: { invoiceNumber, invoiceLinkedBy: `confirmed:${s.name}`, invoiceLinkedAt: now, invoiceLinkTeam: sug.team },
+      precondition: { $or: [{ invoiceNumber: { $exists: false } }, { invoiceNumber: null }, { invoiceNumber: "" }] },
+    });
+    if (!r.ok) return NextResponse.json({ error: "That job already has an invoice number" }, { status: 409 });
     await S.updateOne({ _id: invoiceNumber } as never, { $set: { status: "linked", linkedJobId: jobId, decidedBy: s.name, updated_at: now } } as never);
     return NextResponse.json({ ok: true });
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { VerificationCell } from './tables/JobVerification';
 import { FiCheck, FiLoader, FiX } from 'react-icons/fi';
 import type { ColumnConfig } from '@/app/utils/jobUtils';
 import { getRowId, normalizeApprovals } from '@/app/utils/jobUtils';
@@ -132,6 +133,10 @@ const renderApprovalsCell = (args: {
 
 const jobColumns = (data: ReturnType<typeof useJobData>): ColumnConfig<JobRow>[] => [
   { key: 'approvals', label: 'Approvals', type: 'chip', minWidth: 220, renderCell: renderApprovalsCell },
+  // Daily/weekly verification state + change history (owner spec 2026-12-25).
+  // 'chip' keeps it out of the edit form and the filter builder.
+  { key: '_verify', label: 'Verification', type: 'chip', minWidth: 240,
+    renderCell: ({ row, data: d }) => <VerificationCell row={row} data={d} /> },
   { key: 'invoiceNumber', label: 'Invoice #', type: 'text', minWidth: 130,
     placeholder: 'e.g. IN-1783117427',
     hint: 'Fill this in → the job auto-matches its ScanPay dispute & refund (no manual matching).',
